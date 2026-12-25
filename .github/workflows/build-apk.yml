@@ -69,7 +69,13 @@ jobs:
           for line in lines:
               m = re.search(r'([A-Za-z0-9_./-]+\.kt):(\d+):\d+: (.*)', line)
               if m:
-                  print(f"::error file={m.group(1)},line={m.group(2)}::{m.group(3)}")
+                  rel = m.group(1)
+                  marker = '/android/app/src/main/java/'
+                  pos = rel.find(marker)
+                  if pos >= 0:
+                      rel = rel[pos + 1:]
+                  print(f"::error file={rel},line={m.group(2)}::{m.group(3)}")
+                  print(f"::error::{line.strip()[:300]}")
                   n += 1
                   continue
               m2 = re.search(r'([A-Za-z0-9_./-]+\.xml):(\d+): (.*error.*)', line, re.I)
@@ -82,14 +88,13 @@ jobs:
                   if msg:
                       print(f"::error::{msg[:400]}")
                       n += 1
-              if n >= 40:
+              if n >= 60:
                   break
           # Toujours joindre la fin du log : certaines erreurs du compilateur
           # n'apparaissent pas sous la forme "e: fichier.kt:l:c:".
-          for line in lines[-60:]:
-              s = line.strip()
-              if s:
-                  print(f"::error::{s.replace('%', '%25')[:400]}")
+          tail = [ln.strip() for ln in lines[-80:] if ln.strip() and not ln.strip().startswith('at ')]
+          for s in tail[-30:]:
+              print(f"::error::{s.replace('%', '%25')[:400]}")
           PY
 
       - name: Upload gradle log (on failure)

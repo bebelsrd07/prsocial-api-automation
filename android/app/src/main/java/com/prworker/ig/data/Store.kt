@@ -141,6 +141,57 @@ class Store(context: Context) {
         get() = prefs.getString("country", "MG") ?: "MG"
         set(v) = prefs.edit().putString("country", v.trim().uppercase()).apply()
 
+    /** Repos anti-ban : tous les N accomplissements, pause de R minutes (0 = desactive). */
+    var restEveryActions: Int
+        get() = prefs.getInt("rest_every", 10)
+        set(v) = prefs.edit().putInt("rest_every", v.coerceIn(0, 1000)).apply()
+
+    var restMinutes: Int
+        get() = prefs.getInt("rest_minutes", 15)
+        set(v) = prefs.edit().putInt("rest_minutes", v.coerceIn(1, 1440)).apply()
+
+    /** Duree de pause apres un checkpoint Instagram detecte, en heures. */
+    var checkpointRestHours: Int
+        get() = prefs.getInt("checkpoint_rest_h", 24)
+        set(v) = prefs.edit().putInt("checkpoint_rest_h", v.coerceIn(1, 168)).apply()
+
+    var interfollDelaySec: Int
+        get() = prefs.getInt("interfoll_delay", 60)
+        set(v) = prefs.edit().putInt("interfoll_delay", v.coerceIn(5, 3600)).apply()
+
+    var interfollDailyCap: Int
+        get() = prefs.getInt("interfoll_cap", 5)
+        set(v) = prefs.edit().putInt("interfoll_cap", v.coerceIn(0, 500)).apply()
+
+    var phasesEnabled: Boolean
+        get() = prefs.getBoolean("phases_on", false)
+        set(v) = prefs.edit().putBoolean("phases_on", v).apply()
+
+    /** Phases horaires : lignes "HH:MM-HH:MM:like,follow" (voir WorkerEngine). */
+    var phasesText: String
+        get() = prefs.getString("phases_text", "") ?: ""
+        set(v) = prefs.edit().putString("phases_text", v).apply()
+
+    /** true = execution headless en arriere-plan (experimental), false = ecran Executor. */
+    var executionHeadless: Boolean
+        get() = prefs.getBoolean("exec_headless", false)
+        set(v) = prefs.edit().putBoolean("exec_headless", v).apply()
+
+    var autoStartOnBoot: Boolean
+        get() = prefs.getBoolean("autostart_boot", false)
+        set(v) = prefs.edit().putBoolean("autostart_boot", v).apply()
+
+    /** UA par compte (stable) pour l'executor headless : cle "ua_<username>". */
+    fun uaFor(username: String, options: List<String>): String {
+        val key = "ua_" + username.lowercase()
+        val saved = prefs.getString(key, "") ?: ""
+        if (saved.isNotEmpty()) return saved
+        val idx = Math.floorMod(username.lowercase().hashCode(), options.size)
+        val ua = options[idx]
+        prefs.edit().putString(key, ua).apply()
+        return ua
+    }
+
     fun clearAllSecrets() {
         setToken("")
         val w = db.writableDatabase
@@ -159,6 +210,17 @@ class Store(context: Context) {
             a.enabled = existing.enabled
             if (a.waitUntil < existing.waitUntil) a.waitUntil = existing.waitUntil
             if (a.confirmState.isEmpty()) a.confirmState = existing.confirmState
+            if (a.healthStatus.isEmpty()) {
+                a.healthStatus = existing.healthStatus
+                a.healthDetail = existing.healthDetail
+                a.healthUntil = existing.healthUntil
+            }
+            if (a.proxyUrl.isEmpty()) a.proxyUrl = existing.proxyUrl
+            if (a.delayOverrideSec == 0) a.delayOverrideSec = existing.delayOverrideSec
+            if (a.hourCapOverride == 0) a.hourCapOverride = existing.hourCapOverride
+            if (a.dayCapOverride == 0) a.dayCapOverride = existing.dayCapOverride
+            if (a.activeStartHour < 0) a.activeStartHour = existing.activeStartHour
+            if (a.activeEndHour < 0) a.activeEndHour = existing.activeEndHour
         }
         if (a.updatedAt == 0L) a.updatedAt = System.currentTimeMillis()
         val cv = toValues(a)
@@ -224,6 +286,34 @@ class Store(context: Context) {
     fun setConfirmState(username: String, state: String) {
         val cv = ContentValues()
         cv.put("confirm_state", state)
+        db.writableDatabase.update("accounts", cv, "username=?", arrayOf(username))
+    }
+
+    fun setHealth(username: String, status: String, detail: String = "", untilMs: Long = 0L) {
+        val cv = ContentValues()
+        cv.put("health_status", status)
+        cv.put("health_detail", detail)
+        cv.put("health_until", untilMs)
+        db.writableDatabase.update("accounts", cv, "username=?", arrayOf(username))
+    }
+
+    fun clearHealth(username: String) = setHealth(username, "", "", 0L)
+
+    fun setProxy(username: String, proxyUrl: String) {
+        val cv = ContentValues()
+        cv.put("proxy_url", proxyUrl.trim())
+        db.writableDatabase.update("accounts", cv, "username=?", arrayOf(username))
+    }
+
+    fun setAccountTimers(
+        username: String, delaySec: Int, hourCap: Int, dayCap: Int, startHour: Int, endHour: Int
+    ) {
+        val cv = ContentValues()
+        cv.put("delay_override", delaySec)
+        cv.put("hour_cap_override", hourCap)
+        cv.put("day_cap_override", dayCap)
+        cv.put("active_start_hour", startHour)
+        cv.put("active_end_hour", endHour)
         db.writableDatabase.update("accounts", cv, "username=?", arrayOf(username))
     }
 
@@ -331,6 +421,61 @@ class Store(context: Context) {
         return c.use { if (it.moveToFirst()) it.getInt(0) else 0 }
     }
 
+    fun tasksLastHourFor(account: String, action: String?): Int {
+        val since = System.currentTimeMillis() - 3_600_000L
+        val sql = "SELECT COUNT(*) FROM history WHERE account=? AND created_at>=? " +
+            "AND status IN ('ok','on_check','reported')" +
+            (if (action != null) " AND action=?" else "")
+        val args = if (action != null) arrayOf(account, since.toString(), action)
+        else arrayOf(account, since.toString())
+        val c = db.readableDatabase.rawQuery(sql, args)
+        return c.use { if (it.moveToFirst()) it.getInt(0) else 0 }
+    }
+
+    /** Compte les accomplissements d'un type d'action aujourd'hui (ex inter-follow). */
+    fun countTodayAction(account: String, action: String, status: String): Int {
+        val c = db.readableDatabase.rawQuery(
+            "SELECT COUNT(*) FROM history WHERE account=? AND action=? AND status=? AND created_at>=?",
+            arrayOf(account, action, status, startOfTodayMs().toString())
+        )
+        return c.use { if (it.moveToFirst()) it.getInt(0) else 0 }
+    }
+
+    /** Gains "devrais-je pouvoir retirer" : accomplis il y a plus de 48h (gel IG 24-48h). */
+    fun earningsMature48h(): Double {
+        val since = System.currentTimeMillis() - 48L * 3_600_000L
+        val c = db.readableDatabase.rawQuery(
+            "SELECT COALESCE(SUM(reward),0) FROM history " +
+                "WHERE status IN ('ok','on_check','reported') AND created_at<=?",
+            arrayOf(since.toString())
+        )
+        return c.use { if (it.moveToFirst()) it.getDouble(0) else 0.0 }
+    }
+
+    /** Nombre de taches du jour par action (like/follow...) pour la carte d'accueil. */
+    fun countsTodayByAction(): Map<String, Int> {
+        val out = HashMap<String, Int>()
+        val c = db.readableDatabase.rawQuery(
+            "SELECT action, COUNT(*) FROM history WHERE created_at>=? " +
+                "AND status IN ('ok','on_check','reported','interfollow_done') GROUP BY action",
+            arrayOf(startOfTodayMs().toString())
+        )
+        c.use {
+            while (it.moveToNext()) {
+                out[it.getString(0) ?: ""] = it.getInt(1)
+            }
+        }
+        return out
+    }
+
+    fun lastActivityFor(account: String): Long {
+        val c = db.readableDatabase.rawQuery(
+            "SELECT created_at FROM history WHERE account=? ORDER BY id DESC LIMIT 1",
+            arrayOf(account)
+        )
+        return c.use { if (it.moveToFirst()) it.getLong(0) else 0L }
+    }
+
     fun earningsPerAccount(): List<Pair<String, Double>> {
         val out = ArrayList<Pair<String, Double>>()
         val c = db.readableDatabase.rawQuery(
@@ -373,6 +518,15 @@ class Store(context: Context) {
         cv.put("follow_day_cap", a.followDayCap)
         cv.put("wait_until", a.waitUntil)
         cv.put("updated_at", a.updatedAt)
+        cv.put("health_status", a.healthStatus)
+        cv.put("health_detail", a.healthDetail)
+        cv.put("health_until", a.healthUntil)
+        cv.put("proxy_url", a.proxyUrl)
+        cv.put("delay_override", a.delayOverrideSec)
+        cv.put("hour_cap_override", a.hourCapOverride)
+        cv.put("day_cap_override", a.dayCapOverride)
+        cv.put("active_start_hour", a.activeStartHour)
+        cv.put("active_end_hour", a.activeEndHour)
         return cv
     }
 
@@ -404,12 +558,21 @@ class Store(context: Context) {
             followDayUsed = i("follow_day_used"),
             followDayCap = i("follow_day_cap"),
             waitUntil = l("wait_until"),
-            updatedAt = l("updated_at")
+            updatedAt = l("updated_at"),
+            healthStatus = s("health_status"),
+            healthDetail = s("health_detail"),
+            healthUntil = l("health_until"),
+            proxyUrl = s("proxy_url"),
+            delayOverrideSec = i("delay_override"),
+            hourCapOverride = i("hour_cap_override"),
+            dayCapOverride = i("day_cap_override"),
+            activeStartHour = i("active_start_hour"),
+            activeEndHour = i("active_end_hour")
         )
     }
 
     private class DbHelper(context: Context) :
-        SQLiteOpenHelper(context, "prworkerig.db", null, 1) {
+        SQLiteOpenHelper(context, "prworkerig.db", null, 2) {
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL(
                 "CREATE TABLE accounts (" +
@@ -419,7 +582,10 @@ class Store(context: Context) {
                     "last_task_at TEXT, linked_at TEXT, " +
                     "like_hour_used INTEGER, like_hour_cap INTEGER, like_day_used INTEGER, like_day_cap INTEGER, " +
                     "follow_hour_used INTEGER, follow_hour_cap INTEGER, follow_day_used INTEGER, follow_day_cap INTEGER, " +
-                    "wait_until INTEGER, updated_at INTEGER)"
+                    "wait_until INTEGER, updated_at INTEGER, " +
+                    "health_status TEXT, health_detail TEXT, health_until INTEGER, proxy_url TEXT, " +
+                    "delay_override INTEGER, hour_cap_override INTEGER, day_cap_override INTEGER, " +
+                    "active_start_hour INTEGER, active_end_hour INTEGER)"
             )
             db.execSQL(
                 "CREATE TABLE history (" +
@@ -429,9 +595,21 @@ class Store(context: Context) {
         }
 
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-            db.execSQL("DROP TABLE IF EXISTS accounts")
-            db.execSQL("DROP TABLE IF EXISTS history")
-            onCreate(db)
+            if (oldVersion < 2) {
+                // v1 -> v2 : ajout de colonnes, aucune donnee perdue.
+                val cols = listOf(
+                    "health_status TEXT", "health_detail TEXT", "health_until INTEGER",
+                    "proxy_url TEXT", "delay_override INTEGER", "hour_cap_override INTEGER",
+                    "day_cap_override INTEGER", "active_start_hour INTEGER", "active_end_hour INTEGER"
+                )
+                for (c in cols) {
+                    try { db.execSQL("ALTER TABLE accounts ADD COLUMN $c") } catch (e: Exception) { }
+                }
+            } else {
+                db.execSQL("DROP TABLE IF EXISTS accounts")
+                db.execSQL("DROP TABLE IF EXISTS history")
+                onCreate(db)
+            }
         }
     }
 }

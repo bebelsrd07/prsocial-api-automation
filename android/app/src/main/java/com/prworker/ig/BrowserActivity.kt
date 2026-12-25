@@ -1,0 +1,83 @@
+package com.prworker.ig
+
+import android.app.Activity
+import android.os.Bundle
+import android.webkit.WebChromeClient
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Button
+import android.widget.ProgressBar
+import android.widget.TextView
+
+/**
+ * Petit navigateur PR.SOCIAL integre (compte, solde, retraits, cle API).
+ * L'API worker n'a pas d'endpoint de balance/paiement : tout cela reste sur le site,
+ * donc connexion manuelle ici, dans un WebView separe de l'executor Instagram.
+ * Aucune donnee n'est partagee avec des tiers : la page chargee est pr.social uniquement.
+ */
+class BrowserActivity : Activity() {
+
+    private lateinit var webView: WebView
+    private lateinit var progress: ProgressBar
+    private lateinit var titleTv: TextView
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_browser)
+
+        val url = intent.getStringExtra("url")?.ifBlank { null } ?: "https://pr.social/"
+        val title = intent.getStringExtra("title")?.ifBlank { null } ?: "PR.SOCIAL"
+
+        titleTv = findViewById(R.id.browserTitle)
+        titleTv.text = title
+        progress = findViewById(R.id.browserProgress)
+        webView = findViewById(R.id.browserWeb)
+
+        findViewById<Button>(R.id.btnBrowserClose).setOnClickListener { finish() }
+        findViewById<Button>(R.id.btnBrowserReload).setOnClickListener { webView.reload() }
+        findViewById<Button>(R.id.btnBrowserBack).setOnClickListener {
+            if (webView.canGoBack()) webView.goBack()
+        }
+
+        val settings = webView.settings
+        settings.javaScriptEnabled = true
+        settings.domStorageEnabled = true
+        settings.loadWithOverviewMode = true
+        settings.useWideViewPort = true
+        settings.userAgentString =
+            "Mozilla/5.0 (Linux; Android 9; Moto Z3 Play) AppleWebKit/537.36 " +
+                "(KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36"
+        webView.webChromeClient = object : WebChromeClient() {
+            override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                progress.progress = newProgress
+                progress.visibility = if (newProgress >= 100) android.view.View.GONE else android.view.View.VISIBLE
+            }
+
+            override fun onReceivedTitle(view: WebView?, title: String?) {
+                super.onReceivedTitle(view, title)
+                if (!title.isNullOrBlank()) titleTv.text = title
+            }
+        }
+        webView.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                progress.visibility = android.view.View.GONE
+            }
+        }
+        webView.loadUrl(url)
+    }
+
+    override fun onBackPressed() {
+        if (::webView.isInitialized && webView.canGoBack()) webView.goBack()
+        else super.onBackPressed()
+    }
+
+    override fun onDestroy() {
+        try {
+            webView.stopLoading()
+            (webView.parent as? android.view.ViewGroup)?.removeView(webView)
+            webView.destroy()
+        } catch (e: Exception) { }
+        super.onDestroy()
+    }
+}

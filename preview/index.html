@@ -3,503 +3,485 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PR Worker IG - Demo d'interface (Android 9)</title>
+<title>PR Worker IG - Démo interface officielle (Android 9)</title>
 <style>
-  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  body { margin:0; font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; background:#070d1a; color:#f1f5f9; }
-  .wrap { display:flex; gap:28px; max-width:1060px; margin:0 auto; padding:22px 16px 40px; align-items:flex-start; }
-  .intro { flex:1; min-width:260px; padding-top:8px; }
-  .intro h1 { font-size:26px; margin:0 0 8px; }
-  .intro h1 .o { color:#fa7e1e; } .intro h1 .p { color:#d62976; } .intro h1 .v { color:#962fbf; }
-  .intro p { color:#cbd5e1; line-height:1.55; font-size:15px; }
-  .intro .card { background:#101a30; border:1px solid #26385e; border-radius:14px; padding:14px 16px; margin:14px 0; }
-  .intro .card b { color:#fff; }
-  .intro a { color:#7dd3fc; }
-  .demo-badge { display:inline-block; background:#b7950b; color:#111; font-weight:800; font-size:12px; border-radius:20px; padding:4px 10px; margin-bottom:10px; }
-  .phone-col { flex:none; margin:0 auto; }
-  .phone { width:min(392px,94vw); height:min(800px,92vh); min-height:640px; background:#0b1220; border:3px solid #334155; border-radius:38px; overflow:hidden; display:flex; flex-direction:column; box-shadow:0 24px 60px rgba(0,0,0,.55); position:relative; }
-  .notch { height:24px; display:flex; align-items:center; justify-content:center; }
-  .notch span { width:110px; height:16px; background:#020617; border-radius:0 0 12px 12px; display:block; }
-  .app-head { padding:6px 16px 2px; display:flex; align-items:baseline; gap:2px; }
-  .app-head .brand { font-size:20px; font-weight:800; color:#fa7e1e; }
-  .app-head .brand2 { font-size:20px; font-weight:800; }
-  .app-head .api { margin-left:auto; font-size:12px; color:#f5b041; }
-  .app-sub { padding:0 16px 8px; font-size:12px; color:#94a3b8; }
-  .screens { flex:1; overflow-y:auto; padding:4px 14px 14px; }
-  .screen { display:none; }
-  .screen.active { display:block; }
-  .card { background:#16213a; border:1px solid #26385e; border-radius:16px; padding:14px; margin-bottom:12px; }
-  .card h3 { margin:0 0 6px; font-size:16px; }
-  .muted { color:#94a3b8; font-size:13px; line-height:1.45; }
-  .tiny { color:#64748b; font-size:12px; line-height:1.45; }
-  .btn { border:0; border-radius:14px; padding:13px 12px; font-size:14px; font-weight:700; color:#fff; cursor:pointer; width:100%; margin-top:8px; }
-  .btn-primary { background:linear-gradient(45deg,#fa7e1e,#d62976 55%,#962fbf); }
-  .btn-dark { background:#1e2d4d; border:1px solid #33477a; }
-  .btn-row { display:flex; gap:8px; }
-  .btn-row .btn { flex:1; }
-  .status-emoji { font-size:26px; }
-  .status-title { font-size:18px; font-weight:800; }
-  .metrics { display:flex; gap:10px; margin-bottom:12px; }
-  .metric { flex:1; background:#16213a; border:1px solid #26385e; border-radius:16px; padding:12px; }
-  .metric .t { font-size:10px; letter-spacing:.06em; color:#94a3b8; font-weight:800; }
-  .metric .v { font-size:21px; font-weight:800; margin:2px 0; }
-  .metric .s { font-size:11px; color:#94a3b8; }
-  .green { color:#2ecc71; } .amber { color:#f5b041; } .pink { color:#fa7e1e; }
-  .chip { display:inline-block; font-size:11px; font-weight:800; border-radius:20px; padding:3px 9px; margin:2px 4px 2px 0; color:#fff; }
-  .chip-green { background:#1e8449; } .chip-grey { background:#1e2d4d; } .chip-pink { background:#d62976; } .chip-amber { background:#b7950b; } .chip-blue { background:#2e86c1; }
-  .nav { display:flex; background:#101a30; border-top:1px solid #26385e; padding:6px 4px 10px; }
-  .nav button { flex:1; background:none; border:0; color:#94a3b8; font-size:11px; cursor:pointer; padding:4px 0; line-height:1.5; }
-  .nav button .ic { display:block; font-size:17px; }
-  .nav button.on { color:#fff; font-weight:800; }
-  input, textarea { width:100%; background:#16213a; border:1px solid #26385e; border-radius:12px; color:#f1f5f9; padding:12px; font-size:14px; margin:6px 0; font-family:inherit; }
-  label.row { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:8px 0; font-size:14px; }
-  label.row input { width:auto; accent-color:#d62976; transform:scale(1.25); }
-  .acc-head { display:flex; align-items:center; justify-content:space-between; }
-  .bar { height:8px; background:#0b1220; border-radius:6px; overflow:hidden; margin:4px 0 8px; }
-  .bar i { display:block; height:100%; background:linear-gradient(90deg,#fa7e1e,#d62976); }
-  .igpost { border:1px solid #334155; border-radius:14px; overflow:hidden; }
-  .igpost .img { height:170px; background:linear-gradient(135deg,#feda75,#fa7e1e 30%,#d62976 60%,#962fbf 85%,#4f5bd5); display:flex; align-items:center; justify-content:center; font-size:44px; }
-  .igpost .bar2 { display:flex; align-items:center; gap:10px; padding:10px 12px; background:#0f172a; }
-  .heart { font-size:26px; background:none; border:0; cursor:pointer; color:#f1f5f9; padding:0; }
-  .heart.liked { color:#e1306c; }
-  .log { font-size:11px; color:#94a3b8; line-height:1.6; }
-  .hidden { display:none !important; }
-  @media (max-width:820px){ .wrap{flex-direction:column;} .intro{order:2;} .phone-col{order:1;} }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#0b1220;color:#e8eef7}
+  .wrap{display:flex;gap:28px;max-width:1080px;margin:0 auto;padding:22px 16px 40px;align-items:flex-start}
+  .intro{flex:1;min-width:260px;padding-top:6px}
+  .intro h1{font-size:26px;margin:0 0 8px;color:#fff}
+  .intro h1 .o{color:#fa7e1e}.intro h1 .p{color:#d62976}
+  .intro p{color:#cbd5e1;line-height:1.55;font-size:15px}
+  .intro .card{background:#101a30;border:1px solid #26385e;border-radius:14px;padding:14px 16px;margin:14px 0;color:#cbd5e1;line-height:1.5;font-size:14px}
+  .intro .card b{color:#fff}
+  .demo-badge{display:inline-block;background:#f5b041;color:#111;font-weight:800;font-size:12px;border-radius:20px;padding:4px 10px;margin-bottom:10px}
+  .phone-col{flex:none;margin:0 auto}
+  /* ------- PHONE CLAIR facon app officielle ------- */
+  .phone{width:min(392px,94vw);height:min(800px,92vh);min-height:640px;background:#eff3f8;color:#111827;border:3px solid #334155;border-radius:38px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 24px 60px rgba(0,0,0,.55);position:relative}
+  .notch{height:22px;display:flex;align-items:center;justify-content:center;background:#fff}
+  .notch span{width:110px;height:15px;background:#0f172a;border-radius:0 0 12px 12px;display:block}
+  .app-head{background:#fff;padding:8px 16px 10px;display:flex;align-items:center;gap:10px}
+  .app-ic{width:44px;height:44px;border-radius:12px;background:linear-gradient(45deg,#42a5f5,#1565c0);color:#fff;font-weight:800;font-size:17px;display:flex;align-items:center;justify-content:center;flex:none}
+  .app-head .t1{font-size:20px;font-weight:800;line-height:1.15}
+  .app-head .t2{font-size:13px;color:#64748b}
+  .app-head .api{margin-left:auto;font-size:12px;color:#b45309;font-weight:700}
+  .screens{flex:1;overflow-y:auto;padding:14px 14px 90px;position:relative}
+  .screen{display:none}.screen.active{display:block}
+  .card{background:#fff;border:1px solid #dfe6ef;border-radius:16px;padding:14px;margin-bottom:12px}
+  .card h3{margin:0 0 6px;font-size:16px}
+  .earned{background:linear-gradient(120deg,#1e88e5,#1565c0);color:#fff;border:0;border-radius:20px;padding:18px;margin-bottom:14px;position:relative;overflow:hidden}
+  .earned .lbl{font-size:15px}
+  .earned .amt{font-size:36px;font-weight:800;line-height:1.15}
+  .earned .sub{font-size:13px;color:#dbeafe}
+  .chart{position:absolute;right:16px;top:16px;display:flex;align-items:flex-end;gap:3px;height:52px}
+  .chart i{display:block;width:7px;border-radius:3px;background:rgba(255,255,255,.55)}
+  .chart i.last{background:#fff}
+  .pills{display:flex;gap:7px;margin-top:12px;flex-wrap:wrap}
+  .pill{background:rgba(255,255,255,.25);color:#fff;font-weight:800;font-size:13px;border-radius:20px;padding:5px 11px}
+  .hrow{display:flex;align-items:center;justify-content:space-between;margin:2px 2px 8px}
+  .hrow .ttl{font-size:17px;font-weight:800}
+  .blue{color:#1565c0}.muted{color:#64748b;font-size:13px;line-height:1.45}.tiny{color:#94a3b8;font-size:12px;line-height:1.45}
+  .circles{display:flex;gap:6px;overflow-x:auto;padding:4px 2px 10px;scrollbar-width:none}
+  .circles::-webkit-scrollbar{display:none}
+  .circ-item{flex:none;width:78px;text-align:center}
+  .avatar{width:56px;height:56px;border-radius:50%;margin:2px auto 4px;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:19px;color:#fff;background:linear-gradient(45deg,#fa7e1e,#d62976,#962fbf);border:3px solid #27ae60;position:relative;cursor:pointer}
+  .avatar.amber{border-color:#f39c12}.avatar.red{border-color:#e74c3c}.avatar.grey{border-color:#94a3b8}
+  .avatar .dot{position:absolute;right:-1px;bottom:-1px;width:15px;height:15px;border-radius:50%;background:#27ae60;border:2px solid #eff3f8}
+  .avatar.amber .dot{background:#f39c12}.avatar.red .dot{background:#e74c3c}.avatar.grey .dot{background:#94a3b8}
+  .circ-item .nm{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .plus-circ{width:56px;height:56px;border-radius:50%;margin:2px auto 4px;border:2px dashed #94a3b8;color:#1565c0;font-size:28px;display:flex;align-items:center;justify-content:center;cursor:pointer;background:#fff}
+  .work-row{display:flex;align-items:center;gap:12px}
+  .bolt{width:48px;height:48px;border-radius:12px;background:#eff3f8;display:flex;align-items:center;justify-content:center;font-size:23px;color:#94a3b8;flex:none}
+  .bolt.on{color:#1565c0}
+  .switch{position:relative;width:56px;height:32px;flex:none}
+  .switch input{opacity:0;width:100%;height:100%;position:absolute;margin:0;cursor:pointer;z-index:2}
+  .switch .track{position:absolute;inset:0;background:#cbd5e1;border-radius:20px;transition:.2s}
+  .switch .track:after{content:"";position:absolute;width:24px;height:24px;border-radius:50%;background:#fff;top:4px;left:4px;transition:.2s;box-shadow:0 1px 4px rgba(0,0,0,.25)}
+  .switch input:checked + .track{background:#1e88e5}
+  .switch input:checked + .track:after{left:28px}
+  .btn{border:0;border-radius:14px;padding:13px 12px;font-size:14px;font-weight:800;color:#fff;cursor:pointer;width:100%;margin-top:8px}
+  .btn-primary{background:linear-gradient(45deg,#42a5f5,#1565c0)}
+  .btn-dark{background:#e9eef6;color:#1f3a5f;border:1px solid #c9d4e6}
+  .btn-row{display:flex;gap:8px}.btn-row .btn{flex:1}
+  .svc{display:flex;align-items:center;gap:10px;padding:8px 0}
+  .svc .grow{flex:1}
+  .btn-take{width:104px;flex:none;margin-top:0;padding:11px 8px}
+  .nav{display:flex;background:#fff;border-top:1px solid #dfe6ef;padding:6px 6px 10px}
+  .nav button{flex:1;background:none;border:0;color:#94a3b8;font-size:12px;cursor:pointer;padding:6px 0 2px;border-radius:24px;line-height:1.45}
+  .nav button .ic{display:block;font-size:19px}
+  .nav button.on{color:#1565c0;font-weight:800;background:#dbeafe}
+  .page-title{font-size:24px;font-weight:800;margin:2px 0 0}
+  .icon-btn{background:none;border:0;font-size:23px;color:#1565c0;cursor:pointer;padding:6px 9px}
+  .acc-row{display:flex;align-items:center;gap:10px;background:#fff;border:1px solid #dfe6ef;border-radius:14px;padding:10px 12px;margin-bottom:10px}
+  .acc-row .avatar{width:48px;height:48px;font-size:16px;margin:0;flex:none}
+  .acc-mid{flex:1;min-width:0}
+  .acc-mid .nm{font-weight:800;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .acc-st{font-size:12px;line-height:1.35}
+  .amber-t{color:#b45309}.red-t{color:#b91c1c}.green-t{color:#15803d}.grey-t{color:#64748b}.blue-t{color:#0369a1}
+  .acc-right{text-align:right;flex:none}
+  .acc-time{font-size:12px;color:#64748b}
+  .acc-count{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:50%;background:#e2e8f0;font-weight:800;font-size:13px;color:#334155;margin-top:4px}
+  .kebab{background:none;border:0;font-size:22px;color:#64748b;cursor:pointer;padding:6px 2px 6px 8px}
+  .fab{position:absolute;right:16px;bottom:14px;background:linear-gradient(45deg,#42a5f5,#1565c0);color:#fff;border:0;border-radius:16px;padding:16px 24px;font-size:16px;font-weight:800;box-shadow:0 8px 24px rgba(21,101,192,.4);cursor:pointer}
+  input,textarea{width:100%;background:#fff;border:1px solid #c9d4e6;border-radius:12px;color:#111827;padding:12px;font-size:14px;margin:6px 0;font-family:inherit}
+  label.row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;font-size:14px}
+  label.row input[type=checkbox]{width:23px;height:23px;accent-color:#1565c0;margin:0}
+  .igpost{border:1px solid #cbd5e1;border-radius:14px;overflow:hidden;background:#fff}
+  .igpost .img{height:170px;background:linear-gradient(135deg,#feda75,#fa7e1e 30%,#d62976 60%,#962fbf 85%,#4f5bd5);display:flex;align-items:center;justify-content:center;font-size:44px}
+  .igpost .bar2{display:flex;align-items:center;gap:10px;padding:10px 12px}
+  .heart{font-size:26px;background:none;border:0;cursor:pointer;color:#111827;padding:0}
+  .heart.liked{color:#e1306c}
+  .log{font-size:11.5px;color:#64748b;line-height:1.6}
+  .chip{display:inline-block;font-size:11px;font-weight:800;border-radius:20px;padding:3px 9px;margin:2px 4px 2px 0;color:#fff}
+  .chip-green{background:#1e8449}.chip-grey{background:#334155}.chip-amber{background:#b7950b}.chip-red{background:#c0392b}.chip-blue{background:#1565c0}
+  .hidden{display:none!important}
+  #toast{position:absolute;left:14px;right:14px;bottom:82px;background:#111827;color:#fff;border-radius:12px;padding:12px 14px;font-size:13px;font-weight:700;box-shadow:0 10px 30px rgba(0,0,0,.35);z-index:5}
+  @media(max-width:820px){.wrap{flex-direction:column}.intro{order:2}.phone-col{order:1}}
 </style>
 </head>
 <body>
 <div class="wrap">
   <div class="intro">
-    <div class="demo-badge">DÉMO VISUELLE — aucune donnée réelle, aucune vraie clé</div>
+    <div class="demo-badge">DÉMO VISUELLE — aucune donnée réelle</div>
     <h1><span class="o">PR WORKER</span> <span class="p">IG</span></h1>
-    <p>Application Android (source complète dans <b>android/</b>, APK via GitHub Actions) qui reproduit le type d'interface du worker Telegram de PR.SOCIAL, pour gérer jusqu'à <b>500 comptes Instagram par clé API</b> sur un Motorola Z3 Play (Android 9).</p>
-    <div class="card">
-      <b>Essayez ici :</b> Démarrer le worker → Prendre un ordre → l'écran Instagram de démo s'ouvre dans le téléphone → touchez le cœur → « J'ai fait l'action ». Le gain du jour monte, le journal affiche le pacing.
-    </div>
-    <div class="card">
-      <b>Le vrai fonctionnement :</b><br>
-      L'API officielle (<i>api.pr.social/docs/worker</i>) donne un ordre assigné à UN compte pour 600 s, puis paie seulement si le contrôle Instagram voit l'action (like : minutes, follow : heures). L'app ouvre donc Instagram connecté au bon compte, vous faites l'action, l'app envoie <b>/check</b> ou <b>/report</b>. Premier like d'un compte = examen de confirmation.
-    </div>
-    <div class="card">
-      <b>Technique :</b> Kotlin natif, minSdk 28 (Android 9), zéro dépendance lourde, SQLite local, clé API et sessionid chiffrés (Keystore). APK : onglet <b>Actions</b> du dépôt GitHub → artifact « pr-worker-ig-debug-apk ».
-    </div>
-    <p class="tiny">Comptes secondaires uniquement : Instagram peut limiter ou bannir un compte qui automatise trop. N'utilisez que l'API officielle avec une clé délivrée par le Support PR.SOCIAL (ticket « API key »).</p>
+    <p>Interface recopiée sur l'app officielle de tes captures (onglets <b>Travail / Comptes / Journal / Plus</b>) + tout ce que tu as demandé : arrière-plan écran éteint, anti-ban, gestion d'erreurs Instagram, timers par compte, navigateur PR.SOCIAL et inter-follow.</p>
+    <div class="card"><b>Essayez :</b> allumez l'interrupteur <b>Travail</b> → <b>Prendre</b> un ordre → cœur dans l'écran Instagram de démo → « J'ai fait l'action ». Dans <b>Comptes</b>, touchez le menu ⋮ d'un compte (Reconnecter, Session, Timers, Éteindre…). Dans <b>Plus</b> : paiements PR.SOCIAL, anti-ban, phases horaires, inter-follow.</div>
+    <div class="card"><b>Arrière-plan :</b> service foreground Android (notification permanente, WakeLock pendant les cycles, redémarrage auto si le système tue le service). En semi-auto, toucher le cœur demande l'écran allumé ; le mode <b>headless</b> expérimental vise l'écran éteint.</div>
+    <div class="card"><b>Anti-ban honnête :</b> pacing officiel + limites `/accounts/limits` + repos programmés + détection checkpoint (pause longue auto) + plafonds par compte. <b>Aucun système n'est 100 % infaillible</b> : ne concentre pas 500 comptes sur la même IP sans changer de réseau, et garde des comptes secondaires.</div>
+    <div class="card"><b>Paiement :</b> l'API n'a pas de solde — le navigateur intégré « Compte PR.SOCIAL » ouvre le site pour voir le solde et retirer (USDT/TON/TRX).</div>
+    <p class="tiny" style="color:#64748b">APK réel : GitHub Actions → artifact « pr-worker-ig-debug-apk » (voir le README du dépôt).</p>
   </div>
 
   <div class="phone-col">
     <div class="phone">
       <div class="notch"><span></span></div>
-      <div class="app-head"><span class="brand">PR WORKER</span><span class="brand2">IG</span><span class="api" id="apiStatus">● API : clé ?</span></div>
-      <div class="app-sub">Instagram · jusqu'à 500 comptes par clé · Android 9+</div>
+      <div class="app-head" id="appHead">
+        <div class="app-ic">PR</div>
+        <div><div class="t1">PR Worker</div><div class="t2">Connecté à PR.SOCIAL · Instagram</div></div>
+        <div class="api" id="apiStatus">● API : clé ?</div>
+      </div>
 
-      <div class="screens">
-        <!-- ACCUEIL -->
+      <div class="screens" id="screens">
+        <!-- ============ TRAVAIL ============ -->
         <section class="screen active" id="scr-home">
+          <div class="earned">
+            <div class="chart"><i style="height:8px"></i><i style="height:13px"></i><i style="height:22px"></i><i style="height:15px"></i><i style="height:26px"></i><i style="height:34px"></i><i class="last" style="height:46px"></i></div>
+            <div class="lbl">Gagné aujourd'hui</div>
+            <div class="amt" id="mGain">$0.00</div>
+            <div class="sub" id="mTasks">0 tâche comptée</div>
+            <div class="pills"><span class="pill">👁 0</span><span class="pill">♥ <span id="cLike">0</span></span><span class="pill">👤+ <span id="cFollow">0</span></span><span class="pill">💬 0</span></div>
+          </div>
+
+          <div class="hrow"><span class="ttl">Mes comptes</span><span class="blue" style="font-weight:800;cursor:pointer" onclick="show('accounts')"><span id="readyLbl">3 prêts</span> ›</span></div>
+          <div class="circles" id="circles"></div>
+
           <div class="card">
-            <div style="display:flex;align-items:center;gap:10px">
-              <span class="status-emoji" id="stateEmoji">⚫</span>
-              <div><div class="status-title" id="stateTitle">Éteint</div><div class="muted" id="stateDetail">Worker éteint</div></div>
+            <div class="work-row">
+              <div class="bolt" id="boltIc">⚡</div>
+              <div style="flex:1">
+                <div style="font-size:17px;font-weight:800" id="workTitle">Travail désactivé</div>
+                <div class="muted" style="cursor:pointer" onclick="show('accounts')"><span id="readyLbl2">3 comptes prêts</span> ›</div>
+                <div class="tiny" id="workDetail">Worker éteint</div>
+              </div>
+              <label class="switch"><input type="checkbox" id="workSwitch"><span class="track"></span></label>
             </div>
-            <div class="btn-row">
-              <button class="btn btn-primary" id="btnStart" style="flex:1.6">▶ Démarrer le worker</button>
-              <button class="btn btn-dark" id="btnPause">Pause</button>
-              <button class="btn btn-dark" id="btnStop">Stop</button>
-            </div>
           </div>
-          <div class="metrics">
-            <div class="metric"><div class="t">AUJOURD'HUI</div><div class="v green" id="mGain">$0.0000</div><div class="s" id="mTasks">0 tâche</div></div>
-            <div class="metric"><div class="t">COMPTES PRÊTS</div><div class="v" id="mReady">3</div><div class="s">6 / 500 liés</div></div>
-          </div>
-          <div class="metrics">
-            <div class="metric"><div class="t">EN VÉRIFICATION</div><div class="v amber" id="mCheck">1</div><div class="s">on_check Instagram</div></div>
-            <div class="metric"><div class="t">TOTAL LOCAL</div><div class="v" id="mTotal">$0.0025</div><div class="s">detecté via /check</div></div>
-          </div>
+
           <div class="card hidden" id="currentCard">
-            <div style="font-size:11px;font-weight:800;color:#fa7e1e">ORDRE EN COURS</div>
-            <h3 id="curTitle">@demo_2 · like · $0.0030</h3>
-            <div class="muted" id="curHint">Ouvre l'écran Instagram de démo et fais l'action avant la fin du compte à rebours.</div>
-            <div class="amber" style="font-weight:800;margin-top:6px">⏱ <span id="ttl">10:00</span> <span class="tiny">(libération auto à 520 s dans la vraie app)</span></div>
-            <button class="btn btn-primary" id="btnOpenIg">Ouvrir Instagram et faire l'action</button>
+            <div style="font-size:11px;font-weight:800;color:#d97706">ORDRE EN COURS</div>
+            <h3 id="curTitle">@demo_2 · like</h3>
+            <div class="muted" id="curUrl">instagram.com/…</div>
+            <div style="color:#b45309;font-weight:800;margin-top:6px">⏱ <span id="ttl">10:00</span></div>
+            <button class="btn btn-primary" onclick="show('exec')">Ouvrir Instagram et faire l'action</button>
           </div>
-          <div class="card" id="noOrderCard">
-            <h3>Aucun ordre en cours</h3>
-            <p class="muted">Démarre le worker, ou va dans Tâches et prends un ordre Instagram.</p>
-          </div>
+
           <div class="card">
-            <h3>Instagram · services chauds</h3>
-            <p class="muted">♥ Likes Instagram — $0.0030 — 128 libres<br>＋ Follows Instagram — $0.0040 — 42 libres</p>
-            <button class="btn btn-dark" id="btnRefreshSvc">↻ Rafraîchir les services</button>
+            <h3>♥ Services Instagram</h3>
+            <div class="svc"><div class="grow"><b>Likes Instagram</b><div class="tiny">$0.0030/action · 128 libres · #41</div></div><button class="btn btn-primary btn-take" onclick="takeOrder('like',0.0030)">Prendre</button></div>
+            <div class="svc"><div class="grow"><b>Follows Instagram</b><div class="tiny">$0.0040/action · 42 libres · #42</div></div><button class="btn btn-primary btn-take" onclick="takeOrder('follow',0.0040)">Prendre</button></div>
+            <button class="btn btn-dark" onclick="toast('Services rafraîchis (démo)');log('Services synchronisés (démo)')">↻ Rafraîchir les services</button>
           </div>
+
           <div class="card">
-            <h3>Journal du worker</h3>
-            <div class="log" id="logBox">Prêt. Touchez Démarrer…</div>
+            <div class="hrow" style="margin:0"><h3 style="margin:0">Journal</h3><span class="blue" style="font-weight:800;cursor:pointer" onclick="show('journal')">Tout voir ›</span></div>
+            <div class="log" id="logBox">Prêt.</div>
           </div>
         </section>
 
-        <!-- TACHES -->
-        <section class="screen" id="scr-tasks">
-          <h2 style="margin:4px 0 2px;font-size:20px">Tâches Instagram</h2>
-          <p class="muted">Un ordre = une action pour UN compte, 600 secondes.</p>
-          <div class="card">
-            <div class="acc-head"><h3 style="margin:0">Likes Instagram</h3><span class="chip chip-pink">♥ LIKE</span></div>
-            <p class="muted">$0.0030 / action · 128 libres · pause 15 s · #41</p>
-            <button class="btn btn-primary" onclick="takeOrder('like',0.0030)">Prendre un ordre</button>
+        <!-- ============ COMPTES ============ -->
+        <section class="screen" id="scr-accounts">
+          <div class="hrow">
+            <div><div class="page-title">Comptes</div><div class="muted" id="accSub">6 sur 500 sur ce téléphone</div></div>
+            <div>
+              <button class="icon-btn" title="Trier" onclick="cycleSort()">⇅</button>
+              <button class="icon-btn" title="Synchroniser" onclick="toast('Synchro comptes + limites + confirmation (démo)');log('Synchronisation demandée (démo)')">↻</button>
+            </div>
           </div>
-          <div class="card">
-            <div class="acc-head"><h3 style="margin:0">Follows Instagram</h3><span class="chip chip-pink">＋ FOLLOW</span></div>
-            <p class="muted">$0.0040 / action · 42 libres · pause 15 s · #42</p>
-            <button class="btn btn-primary" onclick="takeOrder('follow',0.0040)">Prendre un ordre</button>
-          </div>
-          <h3 style="margin:14px 0 8px">Historique local (démo)</h3>
-          <div id="histBox">
-            <div class="card"><span class="chip chip-green">ON_CHECK</span><span class="chip chip-grey">@demo_1</span><span class="chip chip-green">$0.0030</span><div class="muted">#88213 · like · vu par PR.SOCIAL dans quelques minutes</div></div>
-            <div class="card"><span class="chip chip-green">OK</span><span class="chip chip-grey">@demo_3</span><span class="chip chip-green">$0.0025</span><div class="muted">#87902 · like · payé</div></div>
-          </div>
+          <input id="searchBox" placeholder="Rechercher un pseudo…">
+          <div id="accList"></div>
+          <button class="fab" onclick="focusAdd()">+&nbsp; Ajouter</button>
         </section>
 
-        <!-- EXECUTOR DEMO -->
+        <!-- ============ JOURNAL ============ -->
+        <section class="screen" id="scr-journal">
+          <div class="page-title">Journal</div>
+          <p class="muted">Logs, pacing, limites Instagram et erreurs.</p>
+          <div class="card"><h3>Journal du worker</h3><div class="log" id="journalBox"></div></div>
+          <h3 style="margin:12px 0 8px">Historique des tâches</h3>
+          <div id="histBox"></div>
+        </section>
+
+        <!-- ============ EXECUTOR DEMO ============ -->
         <section class="screen" id="scr-exec">
-          <div class="card" style="padding:10px">
-            <div class="acc-head">
-              <div><b id="execAccount">@demo_2</b><div class="tiny" id="execSub">Ordre #88240 · like · $0.0030</div></div>
-              <div class="amber" style="font-weight:800;font-size:18px" id="execTtl">10:00</div>
+          <div class="card" style="padding:10px 14px">
+            <div class="hrow" style="margin:0">
+              <div><b id="execAccount">@demo_2</b><div class="tiny" id="execSub">Ordre #88240 · like</div></div>
+              <div style="color:#b45309;font-weight:800;font-size:18px" id="execTtl">10:00</div>
             </div>
           </div>
           <div class="igpost">
             <div class="img">🌅</div>
             <div class="bar2">
-              <button class="heart" id="heartBtn" title="Liker">♡</button>
-              <span style="font-size:20px">💬</span><span style="font-size:20px">↗</span>
-              <span class="tiny" style="margin-left:auto">compte connecté : <b id="execWho" style="color:#fff">@demo_2</b></span>
+              <button class="heart" id="heartBtn">♡</button><span style="font-size:20px">💬</span><span style="font-size:20px">↗</span>
+              <span class="tiny" style="margin-left:auto">connecté : <b id="execWho" style="color:#111">@demo_2</b></span>
             </div>
-            <div style="padding:0 12px 12px;background:#0f172a" class="tiny">Publication cible de l'ordre (démo). Touchez le cœur, puis le gros bouton : la vraie app envoie alors /check.</div>
+            <div style="padding:0 12px 12px" class="tiny">Publication cible (démo). La vraie app détecte aussi les pages « checkpoint / limite » et met le compte en pause longue tout seul.</div>
           </div>
-          <div class="card" style="margin-top:10px;padding:10px">
-            <div class="tiny" id="execMsg">En attente de l'action… L'API paie seulement si Instagram voit le like.</div>
-          </div>
+          <div class="card" style="margin-top:10px"><div class="tiny" id="execMsg">Fais l'action sur CE compte, puis « J'ai fait l'action ».</div></div>
           <button class="btn btn-primary" id="btnDone" disabled style="opacity:.45">♥ J'ai fait l'action</button>
-          <div class="btn-row">
-            <button class="btn btn-dark" id="btnIgnoreExec">Ignorer</button>
-            <button class="btn btn-dark" id="btnCancelExec">Lien cassé</button>
-          </div>
+          <div class="btn-row"><button class="btn btn-dark" onclick="finishOrder('ignore')">Ignorer</button><button class="btn btn-dark" onclick="finishOrder('cancel')">Lien cassé</button></div>
         </section>
 
-        <!-- COMPTES -->
-        <section class="screen" id="scr-accounts">
-          <h2 style="margin:4px 0 2px;font-size:20px">Comptes Instagram</h2>
-          <p class="muted">500 max / clé · publics · le 1er like confirme le compte.</p>
-          <div class="card">
-            <h3>Lier des comptes</h3>
-            <textarea id="addBox" rows="3" placeholder="Un pseudo par ligne :&#10;@mon_compte&#10;https://www.instagram.com/autre_compte"></textarea>
-            <input id="addCountry" value="MG" placeholder="Pays (2 lettres)">
-            <button class="btn btn-primary" id="btnAddDemo">Lier (démo locale)</button>
-            <div class="tiny" id="addMsg">Dans la vraie app : POST /accounts/add, morceaux de 200.</div>
-          </div>
-          <input id="searchBox" placeholder="Rechercher un pseudo…">
-          <div id="accList"></div>
-        </section>
-
-        <!-- GAINS -->
-        <section class="screen" id="scr-gains">
-          <h2 style="margin:4px 0 2px;font-size:20px">Gains</h2>
-          <p class="muted">Pas d'endpoint /balance : totaux locaux d'après /check et /report. Solde retirable sur pr.social.</p>
-          <div class="metrics">
-            <div class="metric"><div class="t">AUJOURD'HUI</div><div class="v green" id="gToday">$0.0000</div><div class="s" id="gTodayN">0 tâche</div></div>
-            <div class="metric"><div class="t">TOTAL</div><div class="v" id="gTotal">$0.0025</div><div class="s">depuis le début</div></div>
-          </div>
-          <div class="card">
-            <h3>À savoir</h3>
-            <p class="muted">Payé quand Instagram est vu (like : minutes · follow : heures) = <b>on_check</b>. Ne retirez jamais le like/follow. Gains gelés 24–48 h avant retrait.</p>
-          </div>
-          <h3 style="margin:12px 0 8px">Par compte</h3>
-          <div id="gainList"></div>
-        </section>
-
-        <!-- REGLAGES -->
+        <!-- ============ PLUS ============ -->
         <section class="screen" id="scr-settings">
-          <h2 style="margin:4px 0 2px;font-size:20px">Réglages</h2>
-          <p class="muted">Démo locale : n'écrivez JAMAIS une vraie clé ici. Dans la vraie app, elle est chiffrée (Keystore).</p>
+          <div class="page-title">Plus</div>
+          <p class="muted">Clé API, paiements, anti-ban, phases, arrière-plan, inter-follow.</p>
+
           <div class="card">
             <h3>Clé API PR.SOCIAL</h3>
-            <div class="tiny" id="keyHint">aucune clé (démo)</div>
+            <div class="tiny" id="keyHint">aucune clé (démo) — dans la vraie app : chiffrée Keystore</div>
             <input id="keyInput" type="password" placeholder="prsa_... (démo uniquement)">
             <button class="btn btn-primary" id="btnSaveKey">Enregistrer (démo)</button>
-            <div class="btn-row"><button class="btn btn-dark" id="btnTestApi">Tester l'API (démo)</button></div>
+            <button class="btn btn-dark" onclick="toast('Démo : la vraie app teste /health puis /services')">Tester l'API</button>
           </div>
+
           <div class="card">
-            <h3>Worker</h3>
+            <h3>Paiements & compte PR.SOCIAL</h3>
+            <div class="tiny" id="gainsPlus">Aujourd'hui : $0.0000 — Total : $0.0025 — En vérification : 1</div>
+            <div id="gainList" style="margin-top:8px"></div>
+            <div class="btn-row">
+              <button class="btn btn-dark" onclick="toast('Démo : la vraie app ouvre pr.social dans son navigateur intégré')">Compte PR.SOCIAL</button>
+              <button class="btn btn-dark" onclick="toast('Démo : solde, retraits et clé API se gèrent sur le site')">Paiement / clé</button>
+            </div>
+            <p class="tiny">Gains gelés 24–48 h. Retrait sur pr.social (USDT/TON/TRX).</p>
+          </div>
+
+          <div class="card">
+            <h3>Anti-ban, arrière-plan & écran éteint</h3>
+            <label class="row">Exécution sans écran (headless expérimental) <input type="checkbox" id="tglHeadless"></label>
+            <label class="row">Redémarrer après reboot du téléphone <input type="checkbox"></label>
             <label class="row">Likes Instagram <input type="checkbox" checked></label>
             <label class="row">Follows Instagram <input type="checkbox" checked></label>
-            <label class="row">Mode batch (/getOrders) <input type="checkbox"></label>
-            <label class="row">Auto-clic expérimental <input type="checkbox" id="autoClickToggle"></label>
-            <p class="tiny">Auto-clic = désactivé par défaut. Risque checkpoint/limite/bannissement IG. Comptes secondaires.</p>
+            <label class="tiny">Repos anti-ban tous les N accomplissements (s)</label><input value="10">
+            <label class="tiny">Durée du repos (minutes)</label><input value="15">
+            <label class="tiny">Pause après checkpoint Instagram (heures)</label><input value="24">
+            <button class="btn btn-dark" onclick="toast('Réglages anti-ban enregistrés (démo)')">Enregistrer anti-ban</button>
+            <button class="btn btn-dark" onclick="toast('Démo : la vraie app demande l\'exemption batterie Android')">Batterie : arrière-plan sans limite</button>
+            <p class="tiny" style="color:#b45309;font-weight:700">Aucun système n'est 100 % infaillible. La vraie protection : pacing officiel + limites + repos + checkpoint détecté = pause longue.</p>
           </div>
+
           <div class="card">
-            <h3>Rythme</h3>
-            <label class="tiny">Pause mini entre actions (s)</label><input value="15">
-            <label class="tiny">Aléa ajouté (s)</label><input value="10">
-            <label class="tiny">Plafond perso / compte / jour (0 = illimité)</label><input value="0">
-            <button class="btn btn-dark" onclick="toast('Réglages rythme enregistrés (démo)')">Enregistrer le rythme</button>
+            <h3>Phases horaires automatiques</h3>
+            <label class="row">Activer les phases <input type="checkbox"></label>
+            <textarea id="phasesBox" rows="3">07:00-12:00 like
+12:00-23:00 like,follow</textarea>
+            <div class="btn-row">
+              <button class="btn btn-dark" onclick="setPhases('00:00-23:59 like,follow')">Non-stop</button>
+              <button class="btn btn-dark" onclick="setPhases('07:00-12:00 like\n18:00-23:00 like,follow')">Matin likes</button>
+              <button class="btn btn-dark" onclick="setPhases('07:00-14:00 like\n14:00-23:00 follow')">Soir follows</button>
+            </div>
+            <button class="btn btn-primary" onclick="toast('Phases enregistrées (démo)')">Enregistrer les phases</button>
+            <p class="tiny">Timers fins par compte : Comptes → ⋮ → Timers, limites et proxy.</p>
+          </div>
+
+          <div class="card">
+            <h3>Inter-follow entre tes comptes</h3>
+            <p class="tiny" style="color:#b45309;font-weight:700">Tes comptes suivent TON compte cible (hors PR.SOCIAL). Petits nombres + longues pauses : 500 follows vers un seul compte = schéma de spam.</p>
+            <input id="interTarget" placeholder="Pseudo du compte cible (le tien)">
+            <label class="tiny">Nombre max de comptes sources</label><input value="5" id="interMax">
+            <label class="tiny">Pause après chaque follow (secondes)</label><input value="60">
+            <label class="tiny">Plafond inter-follow / compte / jour</label><input value="5">
+            <button class="btn btn-primary" onclick="demoInterfollow()">Lancer l'inter-follow (démo)</button>
+            <button class="btn btn-dark" onclick="toast('File inter-follow arrêtée (démo)');log('Inter-follow arrêté (démo)')">Arrêter la file</button>
+          </div>
+
+          <div class="card">
+            <h3>Sécurité</h3>
+            <p class="tiny">• Clé API et sessionid chiffrés (Keystore), jamais loggés.<br>• Aucun mot de passe Instagram demandé.<br>• Comptes secondaires uniquement.<br>• Ne signale que des actions réellement faites.</p>
           </div>
         </section>
       </div>
 
-      <nav class="nav" id="bottomNav">
-        <button data-tab="home" class="on"><span class="ic">⌂</span>Accueil</button>
-        <button data-tab="tasks"><span class="ic">▤</span>Tâches</button>
-        <button data-tab="accounts"><span class="ic">◉</span>Comptes</button>
-        <button data-tab="gains"><span class="ic">$</span>Gains</button>
-        <button data-tab="settings"><span class="ic">⚙</span>Réglages</button>
+      <nav class="nav">
+        <button data-tab="home" class="on"><span class="ic">⚡</span>Travail</button>
+        <button data-tab="accounts"><span class="ic">👥</span>Comptes</button>
+        <button data-tab="journal"><span class="ic">▤</span>Journal</button>
+        <button data-tab="settings"><span class="ic">⚙</span>Plus</button>
       </nav>
-      <div id="toast" class="hidden" style="position:absolute;left:14px;right:14px;bottom:74px;background:#f1f5f9;color:#0b1220;border-radius:12px;padding:12px 14px;font-size:13px;font-weight:700;box-shadow:0 10px 30px rgba(0,0,0,.4)"></div>
+      <div id="toast" class="hidden"></div>
     </div>
-    <p class="tiny" style="text-align:center;margin-top:10px">Maquette téléphone ≈ Moto Z3 Play (6", 1080×2160, Android 9)</p>
+    <p class="tiny" style="text-align:center;margin-top:10px;color:#64748b">Maquette ≈ Moto Z3 Play (Android 9) — interface type app officielle PR Worker</p>
   </div>
 </div>
 
 <script>
-var state = 'off', running = false, paused = false;
-var gainToday = 0, tasksToday = 0, gainTotal = 0.0025, onCheck = 1;
-var current = null, ttlTimer = null, ttlLeft = 600, pacingLeft = 0, pacingTimer = null;
-
-var accounts = [
-  {u:'demo_1', confirm:'confirmed', check:'passed', tasks:87, earn:0.4120, like:'34/100', pct:34, session:true},
-  {u:'demo_2', confirm:'confirmed', check:'passed', tasks:12, earn:0.0400, like:'3/12', pct:25, session:true},
-  {u:'demo_3', confirm:'waiting', check:'passed', tasks:0, earn:0, like:'0/0', pct:0, session:false},
-  {u:'demo_4', confirm:'none', check:'pending', tasks:0, earn:0, like:'0/0', pct:0, session:false},
-  {u:'ancien_compte_1', confirm:'confirmed', check:'passed', tasks:203, earn:0.9100, like:'58/100', pct:58, session:true},
-  {u:'reserve_92', confirm:'checking', check:'passed', tasks:1, earn:0.0030, like:'1/12', pct:8, session:true}
+var running=false, paused=false, gainToday=0, gainTotal=0.0025, tasksToday=0;
+var current=null, ttlLeft=600, ttlTimer=null, pacingLeft=0, pacingTimer=null, sortMode=0;
+var accounts=[
+ {u:'demo_1',s:'Prêt',cls:'green-t',av:'',tasks:87,earn:0.4120,last:'17:40'},
+ {u:'demo_2',s:'Pause des likes jusqu\'à 14:01',cls:'amber-t',av:'amber',tasks:3,earn:0.0400,last:'18:59'},
+ {u:'ancien_compte_1',s:'Limite follows — reprise 06:00',cls:'amber-t',av:'amber',tasks:58,earn:0.9100,last:'07:12'},
+ {u:'demo_3',s:'À confirmer : 1er like requis',cls:'grey-t',av:'grey',tasks:0,earn:0,last:'--:--'},
+ {u:'reserve_92',s:'Checkpoint Instagram — pause 24h',cls:'red-t',av:'red',tasks:1,earn:0.0030,last:'12:03'},
+ {u:'compte_test_fg',s:'Session expirée — reconnecte ce compte (⋮)',cls:'red-t',av:'red',tasks:0,earn:0,last:'--:--'}
 ];
-
-function $(id){ return document.getElementById(id); }
-function fmt(v){ return '$' + v.toFixed(4); }
-function toast(msg){
-  var t=$('toast'); t.textContent=msg; t.classList.remove('hidden');
-  clearTimeout(t._h); t._h=setTimeout(function(){ t.classList.add('hidden'); }, 3200);
+function $(i){return document.getElementById(i);}
+function fmt(v){return '$'+v.toFixed(4);}
+function toast(m){var t=$('toast');t.textContent=m;t.classList.remove('hidden');clearTimeout(t._h);t._h=setTimeout(function(){t.classList.add('hidden')},3400);}
+function stamp(){var d=new Date(),p=function(n){return(n<10?'0':'')+n;};return '['+p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds())+'] ';}
+function log(m){
+  var line=stamp()+m;
+  [$('logBox'),$('journalBox')].forEach(function(b){ if(b){ b.innerHTML=line+'<br>'+b.innerHTML; }});
 }
-function log(msg){
-  var d=new Date(), p=function(n){return (n<10?'0':'')+n;};
-  var line='['+p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds())+'] '+msg;
-  var box=$('logBox');
-  if(box.dataset.empty!=='0'){ box.innerHTML=''; box.dataset.empty='0'; }
-  box.innerHTML = line + '<br>' + box.innerHTML;
-}
-function setState(s, detail){
-  state=s;
-  var map={off:['⚫','Éteint'],working:['🟢','Éveillé · travaille'],pacing:['⏳','Pacing'],sleeping:['🌙','Dort'],paused:['⏸','En pause'],waiting:['🟡','Attend des ordres']};
-  $('stateEmoji').textContent=map[s][0];
-  $('stateTitle').textContent=map[s][1];
-  if(detail) $('stateDetail').textContent=detail;
+function setWorkUI(){
+  $('workTitle').textContent = !running?'Travail désactivé':(paused?'Travail en pause':'Travail actif');
+  $('boltIc').className='bolt'+(running&&!paused?' on':'');
+  var ready=accounts.filter(function(a){return a.s==='Prêt'||a.s.indexOf('Pause')===0;}).length;
+  $('readyLbl').textContent=ready+' prêts'; $('readyLbl2').textContent=ready+' comptes prêts';
+  $('workSwitch').checked=running&&!paused;
 }
 function show(tab){
-  ['home','tasks','accounts','gains','settings','exec'].forEach(function(n){
-    var el=$('scr-'+n); if(el) el.classList.toggle('active', n===tab);
-  });
-  document.querySelectorAll('#bottomNav button').forEach(function(b){
-    b.classList.toggle('on', b.dataset.tab===tab);
-  });
+  ['home','accounts','journal','settings','exec'].forEach(function(n){var e=$('scr-'+n);if(e)e.classList.toggle('active',n===tab);});
+  $('appHead').style.display=(tab==='home'||tab==='exec')?'flex':'none';
+  $('screens').style.paddingTop=(tab==='home'||tab==='exec')?'14px':'6px';
+  document.querySelectorAll('.nav button').forEach(function(b){b.classList.toggle('on',b.dataset.tab===tab);});
+  var fab=document.querySelector('.fab'); if(fab) fab.style.display=(tab==='accounts')?'block':'none';
 }
-document.querySelectorAll('#bottomNav button').forEach(function(b){
-  b.addEventListener('click', function(){ show(b.dataset.tab); });
-});
+document.querySelectorAll('.nav button').forEach(function(b){b.addEventListener('click',function(){show(b.dataset.tab);});});
 
-function startPacing(seconds){
-  clearInterval(pacingTimer);
-  pacingLeft=seconds;
-  setState('pacing','Pacing — prochaine action dans '+pacingLeft+'s');
+function startPacing(sec){
+  clearInterval(pacingTimer); pacingLeft=sec;
+  $('workTitle').textContent='Pacing (pause programmée)';
+  $('workDetail').textContent='Prochaine action dans '+pacingLeft+'s';
   pacingTimer=setInterval(function(){
     pacingLeft--;
-    if(pacingLeft<=0){
-      clearInterval(pacingTimer);
-      if(running && !current){ setState('working','Cherche un ordre Instagram…'); log('Awake · à la recherche d\'un ordre…'); }
-      else if(!current){ setState('off','Worker éteint'); }
-    } else {
-      setState('pacing','Pacing — prochaine action dans '+pacingLeft+'s');
-    }
+    if(pacingLeft<=0){clearInterval(pacingTimer);if(running&&!current){$('workTitle').textContent='Travail actif';$('workDetail').textContent='Cherche un ordre Instagram…';log('Éveillé · à la recherche d\'un ordre…');}}
+    else{$('workDetail').textContent='Prochaine action dans '+pacingLeft+'s';}
   },1000);
 }
-
-$('btnStart').addEventListener('click', function(){
-  running=true; paused=false; clearInterval(pacingTimer);
-  if(current){ setState('working','Ordre en cours pour @'+current.account); }
-  else { setState('working','Éveillé · en train de travailler'); }
-  log('Worker démarré (démo)');
-  toast('Worker démarré — prends un ordre dans Tâches.');
+$('workSwitch').addEventListener('change',function(){
+  if(this.checked){running=true;paused=false;$('workTitle').textContent='Travail actif';$('workDetail').textContent='Service arrière-plan actif (démo)';log('Travail démarré — service foreground (démo)');toast('Travail démarré. Prends un ordre dans Travail.');}
+  else{running=false;paused=false;clearInterval(pacingTimer);$('workTitle').textContent='Travail désactivé';$('workDetail').textContent='Worker éteint';log('Travail arrêté (démo)');}
+  setWorkUI();
 });
-$('btnPause').addEventListener('click', function(){ paused=true; setState('paused','En pause'); log('Worker en pause'); });
-$('btnStop').addEventListener('click', function(){
-  running=false; paused=false; clearInterval(pacingTimer);
-  setState('off','Worker éteint'); log('Worker arrêté');
-});
-
-function fmtTtl(s){ var m=Math.floor(s/60), r=s%60; return m+':'+(r<10?'0':'')+r; }
-
-window.takeOrder = function(action, reward){
-  if(current){ toast('Un ordre est déjà en cours pour un compte.'); show('home'); return; }
-  var ready = accounts.filter(function(a){ return a.confirm==='confirmed'; });
-  var acc = ready[Math.floor(Math.random()*ready.length)] || accounts[0];
-  current = {id: 88240 + Math.floor(Math.random()*500), account: acc.u, action: action, reward: reward};
-  ttlLeft = 600;
+function fmtTtl(s){var m=Math.floor(s/60),r=s%60;return m+':'+(r<10?'0':'')+r;}
+window.takeOrder=function(action,reward){
+  if(current){toast('Un ordre est déjà en cours.');show('home');return;}
+  var ready=accounts.filter(function(a){return a.s==='Prêt';});
+  var acc=ready.length?ready[Math.floor(Math.random()*ready.length)]:accounts[0];
+  current={id:88240+Math.floor(Math.random()*500),account:acc.u,action:action,reward:reward,isLike:action==='like'};
+  ttlLeft=600;
   $('currentCard').classList.remove('hidden');
-  $('noOrderCard').classList.add('hidden');
-  $('curTitle').textContent = '@'+acc.u+' · '+action+' · '+fmt(reward);
-  $('execAccount').textContent = '@'+acc.u;
-  $('execWho').textContent = '@'+acc.u;
-  $('execSub').textContent = 'Ordre #'+current.id+' · '+action+' · '+fmt(reward);
-  $('heartBtn').textContent='♡'; $('heartBtn').classList.remove('liked');
-  var done=$('btnDone'); done.disabled=true; done.style.opacity=.45;
-  $('execMsg').textContent='Fais l\'action sur CE compte, puis touche « J\'ai fait l\'action ».';
-  setState('working','Ordre #'+current.id+' pour @'+acc.u+' — fenêtre 600s');
+  $('curTitle').textContent='@'+acc.u+' · '+action+' · '+fmt(reward);
+  $('curUrl').textContent='instagram.com/cible… (ouverte dans l\'Executor)';
+  $('execAccount').textContent='@'+acc.u; $('execWho').textContent='@'+acc.u;
+  $('execSub').textContent='Ordre #'+current.id+' · '+action+' · '+fmt(reward);
+  $('heartBtn').textContent='♡';$('heartBtn').classList.remove('liked');
+  var d=$('btnDone');d.disabled=true;d.style.opacity=.45;
+  $('execMsg').textContent='Fais l\'action sur CE compte, puis « J\'ai fait l\'action ».';
+  $('workTitle').textContent='Travail actif';$('workDetail').textContent='Ordre #'+current.id+' pour @'+acc.u+' — fenêtre 600s';
   log('Ordre #'+current.id+' pris pour @'+acc.u+' (assignation 600s)');
   clearInterval(ttlTimer);
   ttlTimer=setInterval(function(){
     ttlLeft--;
-    if(ttlLeft<0){
-      clearInterval(ttlTimer);
-      log('TTL dépassé : dans la vraie app, /ignore libère l\'ordre');
-      finishOrder('ignore', true);
-      return;
-    }
-    $('ttl').textContent=fmtTtl(ttlLeft);
-    $('execTtl').textContent=fmtTtl(ttlLeft);
+    if(ttlLeft<0){clearInterval(ttlTimer);log('TTL dépassé : /ignore libère l\'ordre');finishOrder('ignore',true);return;}
+    $('ttl').textContent=fmtTtl(ttlLeft);$('execTtl').textContent=fmtTtl(ttlLeft);
   },1000);
-  $('ttl').textContent='10:00'; $('execTtl').textContent='10:00';
+  $('ttl').textContent='10:00';$('execTtl').textContent='10:00';
   show('exec');
 };
-
-$('heartBtn').addEventListener('click', function(){
-  var liked = this.classList.toggle('liked');
-  this.textContent = liked ? '♥' : '♡';
-  var done=$('btnDone');
-  if(liked){
-    done.disabled=false; done.style.opacity=1;
-    $('execMsg').textContent = current && current.action==='follow' ? 'Bouton Suivre touché (démo). Touche « J\'ai fait l\'action ».' : 'Cœur liké (démo). Touche « J\'ai fait l\'action » : la vraie app appelle /check, PR.SOCIAL vérifie puis paie.';
-  } else {
-    done.disabled=true; done.style.opacity=.45;
-    $('execMsg').textContent='Like retiré : re-like avant de signaler, sinon /check peut ne rien payer.';
-  }
+$('heartBtn').addEventListener('click',function(){
+  var liked=this.classList.toggle('liked'); this.textContent=liked?'♥':'♡';
+  var d=$('btnDone');
+  if(liked){d.disabled=false;d.style.opacity=1;$('execMsg').textContent='Action faite (démo). Touche « J\'ai fait l\'action » : la vraie app appelle /check.';}
+  else{d.disabled=true;d.style.opacity=.45;$('execMsg').textContent='Action retirée : refais-la avant de signaler.';}
 });
-
-function finishOrder(kind, expired){
-  if(!current) return;
+var histData=[{st:'ON_CHECK',cls:'chip-amber',acc:'demo_1',rew:0.0030,id:88213,act:'like'}];
+function renderHist(){
+  var box=$('histBox');box.innerHTML='';
+  histData.forEach(function(h){
+    var d=document.createElement('div');d.className='card';
+    d.innerHTML='<span class="chip '+h.cls+'">'+h.st+'</span><span class="chip chip-grey">@'+h.acc+'</span><span class="chip chip-green">'+fmt(h.rew)+'</span><div class="muted">#'+h.id+' · '+h.act+'</div>';
+    box.appendChild(d);
+  });
+}
+function finishOrder(kind,expired){
+  if(!current)return;
   clearInterval(ttlTimer);
-  var c=current; current=null;
+  var c=current;current=null;
   $('currentCard').classList.add('hidden');
-  $('noOrderCard').classList.remove('hidden');
   if(kind==='done'){
-    gainToday += c.reward; gainTotal += c.reward; tasksToday++; onCheck++;
-    for(var i=0;i<accounts.length;i++){ if(accounts[i].u===c.account){ accounts[i].tasks++; accounts[i].earn+=c.reward; } }
-    log('Ordre #'+c.id+' signalé via /check (démo) : on_check, '+fmt(c.reward)+' — payé quand Instagram est vu');
-    toast('Signalé. Statut on_check : PR.SOCIAL paie quand le like/follow est vu sur Instagram.');
-    var hist=document.createElement('div'); hist.className='card';
-    hist.innerHTML='<span class="chip chip-amber">ON_CHECK</span><span class="chip chip-grey">@'+c.account+'</span><span class="chip chip-green">'+fmt(c.reward)+'</span><div class="muted">#'+c.id+' · '+c.action+' · en vérification</div>';
-    $('histBox').prepend(hist);
-  } else if(kind==='cancel'){
-    log('Lien cassé signalé pour #'+c.id+' (/cancel)');
-    toast('Lien cassé signalé (/cancel), le compte est libre.');
-  } else {
-    log('Ordre #'+c.id+' libéré (/ignore)'+(expired?' — expiration TTL':''));
-    toast('Ordre libéré (/ignore). Le compte peut reprendre un autre ordre.');
-  }
-  updateMetrics(); renderAccounts(); renderGains();
+    gainToday+=c.reward;gainTotal+=c.reward;tasksToday++;
+    if(c.isLike)$('cLike').textContent=parseInt($('cLike').textContent)+1;else $('cFollow').textContent=parseInt($('cFollow').textContent)+1;
+    for(var i=0;i<accounts.length;i++){if(accounts[i].u===c.account){accounts[i].tasks++;accounts[i].earn+=c.reward;}}
+    histData.unshift({st:'ON_CHECK',cls:'chip-amber',acc:c.account,rew:c.reward,id:c.id,act:c.action});
+    log('Ordre #'+c.id+' signalé via /check (démo) : on_check '+fmt(c.reward));
+    toast('Signalé. Payé quand Instagram voit l\'action (on_check).');
+  }else if(kind==='cancel'){log('Lien cassé signalé pour #'+c.id+' (/cancel)');toast('Lien cassé signalé (/cancel).');}
+  else{log('Ordre #'+c.id+' libéré (/ignore)'+(expired?' — TTL':'')+' (démo)');toast('Ordre libéré (/ignore).');}
+  $('mGain').textContent=fmt(gainToday).replace(/0+$/,'').replace(/\.$/,'.00');
+  $('mTasks').textContent=tasksToday+' tâche'+(tasksToday>1?'s':'')+' comptée'+(tasksToday>1?'s':'');
+  $('gainsPlus').textContent='Aujourd\'hui : '+fmt(gainToday)+' ('+tasksToday+' tâches) — Total : '+fmt(gainTotal)+' — En vérification : '+(1+tasksToday);
+  renderHist();renderAccounts();renderGains();setWorkUI();
   show('home');
-  if(running && !paused){ startPacing(15); } else if(!running){ setState('off','Worker éteint'); }
+  if(running){startPacing(15);}else{$('workTitle').textContent='Travail désactivé';$('boltIc').className='bolt';}
 }
-
-$('btnDone').addEventListener('click', function(){ finishOrder('done', false); });
-$('btnIgnoreExec').addEventListener('click', function(){ finishOrder('ignore', false); });
-$('btnCancelExec').addEventListener('click', function(){ finishOrder('cancel', false); });
-$('btnOpenIg').addEventListener('click', function(){ show('exec'); });
-$('btnRefreshSvc').addEventListener('click', function(){ toast('Services rafraîchis (démo) : likes/follows Instagram détectés.'); log('Services synchronisés (démo)'); });
-
-function confirmChip(a){
-  var map={confirmed:'CONFIRMÉ',waiting:'CONFIRM: WAITING',checking:'CONFIRM: CHECKING',none:'CONFIRM: NONE',failed:'CONFIRM: FAILED'};
-  var cls=a.confirm==='confirmed'?'chip-green':(a.confirm==='waiting'?'chip-amber':(a.confirm==='checking'?'chip-blue':'chip-grey'));
-  return '<span class="chip '+cls+'">'+(map[a.confirm]||a.confirm)+'</span>';
+function avClass(a){return a.av==='amber'?'amber':(a.av==='red'?'red':(a.av==='grey'?'grey':''));}
+function renderCircles(){
+  var box=$('circles');box.innerHTML='';
+  accounts.forEach(function(a){
+    var d=document.createElement('div');d.className='circ-item';
+    d.innerHTML='<div class="avatar '+avClass(a)+'" onclick="openAccount(\''+a.u+'\')">'+a.u.replace(/[^a-z0-9]/gi,'').slice(0,2).toUpperCase()+'<span class="dot"></span></div><div class="nm">'+a.u+'</div>';
+    box.appendChild(d);
+  });
+  var plus=document.createElement('div');plus.className='circ-item';
+  plus.innerHTML='<div class="plus-circ" onclick="show(\'accounts\');focusAdd()">+</div><div class="nm" style="color:#1565c0;font-weight:800">Ajouter</div>';
+  box.appendChild(plus);
 }
+window.openAccount=function(u){$('searchBox').value=u;show('accounts');renderAccounts();};
+window.focusAdd=function(){var b=document.getElementById('addBox');if(b){b.scrollIntoView({behavior:'smooth'});b.focus();}};
 function renderAccounts(){
   var q=($('searchBox').value||'').toLowerCase();
-  var box=$('accList'); box.innerHTML='';
-  var readyN=0;
-  accounts.forEach(function(a){
-    if(a.confirm==='confirmed') readyN++;
-    if(q && a.u.indexOf(q)<0) return;
-    var d=document.createElement('div'); d.className='card';
-    d.innerHTML =
-      '<div class="acc-head"><b>@'+a.u+'</b><span class="tiny">'+(a.session?'sessionid chiffré':'pas de session')+'</span></div>' +
-      '<div style="margin:6px 0">'+confirmChip(a)+'<span class="chip chip-grey">CHECK: '+a.check.toUpperCase()+'</span><span class="chip chip-grey">'+a.tasks+' tâches</span><span class="chip chip-green">'+fmt(a.earn)+'</span></div>' +
-      '<div class="tiny">Like aujourd\'hui : '+a.like+'</div><div class="bar"><i style="width:'+a.pct+'%"></i></div>' +
-      '<div class="btn-row"><button class="btn btn-dark" onclick="toast(\'Import sessionid : dans la vraie app, collé puis chiffré Keystore. Jamais de mot de passe.\')">Session</button>' +
-      '<button class="btn btn-dark" onclick="demoConfirm(\''+a.u+'\')">Confirmer</button></div>' +
-      '<div class="btn-row"><button class="btn btn-dark" onclick="toast(\'Ouvrirait instagram.com/'+a.u+' dans l\'Executor\')">Ouvrir IG</button>' +
-      '<button class="btn btn-dark" onclick="demoUnlink(this,\''+a.u+'\')">Délier</button></div>';
+  var list=accounts.slice();
+  if(sortMode===1)list.sort(function(x,y){return y.tasks-x.tasks;});
+  if(sortMode===2)list.sort(function(x,y){return (x.s==='Prêt'?0:1)-(y.s==='Prêt'?0:1);});
+  $('accSub').textContent=accounts.length+' sur 500 sur ce téléphone';
+  var box=$('accList');box.innerHTML='';
+  var shown=0;
+  list.forEach(function(a){
+    if(q&&a.u.indexOf(q)<0)return;
+    shown++;
+    var d=document.createElement('div');d.className='acc-row';
+    d.innerHTML='<div class="avatar '+avClass(a)+'" onclick="accountMenu(\''+a.u+'\')">'+a.u.replace(/[^a-z0-9]/gi,'').slice(0,2).toUpperCase()+'<span class="dot"></span></div>'+
+      '<div class="acc-mid"><div class="nm">'+a.u+'</div><div class="acc-st '+a.cls+'">'+a.s+'</div></div>'+
+      '<div class="acc-right"><div class="acc-time">'+a.last+'</div><div class="acc-count">'+a.tasks+'</div></div>'+
+      '<button class="kebab" onclick="accountMenu(\''+a.u+'\')">⋮</button>';
     box.appendChild(d);
   });
-  if(!box.children.length) box.innerHTML='<div class="card muted">Aucun compte ne correspond.</div>';
-  $('mReady').textContent=readyN;
+  if(!shown)box.innerHTML='<div class="card muted">Aucun compte ne correspond.</div>';
+  renderCircles();setWorkUI();
 }
-window.demoConfirm=function(u){
-  for(var i=0;i<accounts.length;i++){ if(accounts[i].u===u){ accounts[i].confirm='checking'; } }
-  renderAccounts(); toast('@'+u+' : like de confirmation demandé (checking, ~60 s).');
-  log('Confirm @'+u+' : checking (démo)');
+window.cycleSort=function(){
+  sortMode=(sortMode+1)%3;
+  toast('Tri : '+['nom','actifs récents','prêts d\'abord'][sortMode]);
+  renderAccounts();
 };
-window.demoUnlink=function(btn,u){
-  if(confirm('Délier @'+u+' de la clé ? (démo)')){
-    accounts=accounts.filter(function(a){return a.u!==u;});
-    renderAccounts(); toast('@'+u+' retiré de la démo. La vraie app appelle /accounts/unlink.');
+window.accountMenu=function(u){
+  if(confirm(u+'\n\nReconnecter (ouvrir Instagram) ?\nOK = oui (démo), Annuler = gestion session/timers.\n\nDans la vraie app : menu Reconnecter / Session / Confirmer / ÉteindreAllumer / Timers+proxy / Délier.')){
+    toast('@'+u+' : Instagram ouvert pour reconnexion (démo)');
+    log('@'+u+' reconnexion manuelle ouverte (démo)');
+  }else{
+    toast('@'+u+' : session, timers, proxy et interrupteur dans la vraie app (menu ⋮)');
   }
 };
-$('searchBox').addEventListener('input', renderAccounts);
-$('btnAddDemo').addEventListener('click', function(){
-  var lines=$('addBox').value.split('\n').map(function(s){return s.trim();}).filter(Boolean);
-  if(!lines.length){ $('addMsg').textContent='Colle au moins un pseudo.'; return; }
-  lines.forEach(function(raw){
-    var u=raw.replace('@','').split('/').filter(Boolean).pop().toLowerCase();
-    if(u && !accounts.some(function(a){return a.u===u;})){
-      accounts.unshift({u:u,confirm:'none',check:'pending',tasks:0,earn:0,like:'0/0',pct:0,session:false});
-    }
-  });
-  $('addCountry').value=$('addCountry').value.toUpperCase();
-  $('addMsg').textContent='Démo : '+lines.length+' pseudo(s) ajouté(s) en local. La vraie app appelle /accounts/add.';
-  $('addBox').value='';
-  renderAccounts();
-});
-
-function updateMetrics(){
-  $('mGain').textContent=fmt(gainToday);
-  $('mTasks').textContent=tasksToday+' tâche'+(tasksToday>1?'s':'');
-  $('mTotal').textContent=fmt(gainTotal);
-  $('mCheck').textContent=onCheck;
-  $('gToday').textContent=fmt(gainToday);
-  $('gTodayN').textContent=tasksToday+' tâche'+(tasksToday>1?'s':'');
-  $('gTotal').textContent=fmt(gainTotal);
-}
+$('searchBox').addEventListener('input',renderAccounts);
 function renderGains(){
-  var box=$('gainList'); box.innerHTML='';
+  var box=$('gainList');box.innerHTML='';
   accounts.filter(function(a){return a.earn>0;}).sort(function(x,y){return y.earn-x.earn;}).forEach(function(a){
-    var d=document.createElement('div'); d.className='card';
-    d.innerHTML='<div class="acc-head"><b>@'+a.u+'</b><span class="green" style="font-weight:800">'+fmt(a.earn)+'</span></div><div class="tiny">'+a.tasks+' tâches (local)</div>';
+    var d=document.createElement('div');d.className='card';d.style.marginBottom='8px';
+    d.innerHTML='<div class="hrow" style="margin:0"><b>@'+a.u+'</b><span style="color:#15803d;font-weight:800">'+fmt(a.earn)+'</span></div><div class="tiny">'+a.tasks+' tâches (local)</div>';
     box.appendChild(d);
   });
-  if(!box.children.length) box.innerHTML='<div class="card muted">Aucun gain pour le moment : termine un ordre démo.</div>';
 }
-
-$('btnSaveKey').addEventListener('click', function(){
-  var v=$('keyInput').value.trim();
-  if(!v){ toast('Colle une clé (démo)…'); return; }
-  if(v.indexOf('prsa_')!==0){ toast('Une vraie clé commence par prsa_ — ici c\'est une démo, rien n\'est envoyé.'); }
+window.setPhases=function(txt){$('phasesBox').value=txt;};
+window.demoInterfollow=function(){
+  var t=($('interTarget').value||'').trim();
+  if(!t){toast('Écris le pseudo de TON compte cible.');return;}
+  log('Inter-follow (démo) vers @'+t.replace('@','')+' : file simulée, aucun vrai follow');
+  toast('Démo : aucun vrai follow. La vraie app ouvre chaque compte source un par un, avec pause entre chacun.');
+};
+$('btnSaveKey').addEventListener('click',function(){
+  var v=$('keyInput').value.trim(); if(!v){toast('Colle une clé (démo)…');return;}
   $('keyHint').textContent='clé masquée (démo) : ...'+v.slice(-4);
-  $('apiStatus').textContent='● API OK (démo)'; $('apiStatus').style.color='#2ecc71';
-  $('keyInput').value='';
-  toast('Clé enregistrée en démo uniquement (rien envoyé). Dans la vraie app : Keystore.');
+  $('apiStatus').textContent='● API OK (démo)';$('apiStatus').style.color='#15803d';$('apiStatus').style.fontWeight='800';
+  $('keyInput').value='';toast('Clé enregistrée en démo uniquement (rien envoyé).');
 });
-$('btnTestApi').addEventListener('click', function(){ toast('Démo : pas d\'appel réseau. La vraie app teste /health puis /services.'); });
-$('autoClickToggle').addEventListener('change', function(){
-  if(this.checked) toast('Auto-clic activé en démo seulement. Réel : désactivé par défaut, risque IG.');
+$('tglHeadless').addEventListener('change',function(){
+  if(this.checked)toast('Headless expérimental : la vraie app clique sans écran, avec détection checkpoint. Risque IG accru.');
 });
-
-renderAccounts(); renderGains(); updateMetrics();
+renderAccounts();renderGains();renderHist();setWorkUI();
 log('Démo prête : 6 comptes fictifs, aucun appel réseau.');
+log('Service arrière-plan simulé : allume Travail puis prends un ordre.');
 </script>
 </body>
 </html>

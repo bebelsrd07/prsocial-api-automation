@@ -6,6 +6,7 @@ import com.prworker.ig.api.friendly
 import com.prworker.ig.data.IgAccount
 import com.prworker.ig.data.IgService
 import com.prworker.ig.data.Store
+import com.prworker.ig.data.UsernameNorm
 import com.prworker.ig.data.WorkOrder
 import com.prworker.ig.data.formatUsd
 import org.json.JSONObject
@@ -31,7 +32,6 @@ class WorkerEngine(
     interface Callback {
         fun onStateChanged(state: String, detail: String)
         fun onLog(line: String)
-        fun onDispatch(order: WorkOrder)
     }
 
     companion object {
@@ -45,9 +45,29 @@ class WorkerEngine(
         const val RESULT_DONE = "done"
         const val RESULT_IGNORE = "ignore"
         const val RESULT_CANCEL = "cancel"
+        const val RESULT_CHECKPOINT = "checkpoint"
+        const val RESULT_SESSION = "session_expired"
     }
 
-    var callback: Callback? = null
+    private val callbacks = ArrayList<Callback>()
+
+    /** Handler d'execution unique (activite si visible, sinon service arriere-plan). */
+    @Volatile var onDispatchRequest: ((WorkOrder) -> Unit)? = null
+
+    fun addCallback(cb: Callback) {
+        synchronized(callbacks) { if (!callbacks.contains(cb)) callbacks.add(cb) }
+    }
+
+    fun removeCallback(cb: Callback) {
+        synchronized(callbacks) { callbacks.remove(cb) }
+    }
+
+    private fun notifyCallbacks(block: (Callback) -> Unit) {
+        val copy = synchronized(callbacks) { ArrayList(callbacks) }
+        for (cb in copy) {
+            try { block(cb) } catch (e: Exception) { }
+        }
+    }
 
     @Volatile var state: String = STATE_OFF
         private set
@@ -62,6 +82,8 @@ class WorkerEngine(
     @Volatile private var nextAtMs: Long = 0L
 
     private val busy = AtomicBoolean(false)
+    private val interfollRunning = AtomicBoolean(false)
+    @Volatile private var interfollStop = false
     private val lock = Object()
     private var pendingResult: String? = null
 
@@ -81,7 +103,7 @@ class WorkerEngine(
             logs.add(0, line)
             while (logs.size > 100) logs.removeAt(logs.size - 1)
         }
-        callback?.onLog(line)
+        notifyCallbacks { it.onLog(line) }
     }
 
     fun isRunning(): Boolean = running
@@ -90,7 +112,7 @@ class WorkerEngine(
         val changed = state != newState || detail != newDetail
         state = newState
         detail = newDetail
-        if (changed) callback?.onStateChanged(newState, newDetail)
+        if (changed) notifyCallbacks { it.onStateChanged(newState, newDetail) }
     }
 
     fun start() {
@@ -186,8 +208,10 @@ class WorkerEngine(
 
     private fun allowedServices(): List<IgService> {
         val all = api.instagramServices()
+        val phaseActs = activePhaseActions()
         val filtered = all.filter {
-            it.available > 0 && (
+            it.available > 0 &&
+                (phaseActs == null || phaseActs.contains(it.action.lowercase())) && (
                 (it.action.equals("like", true) && store.likeOn) ||
                     (it.action.equals("follow", true) && store.followOn)
                 )
@@ -198,6 +222,13 @@ class WorkerEngine(
     }
 
     private fun cycleOnce() {
+        // 0) Phases horaires personnalisees : hors phase, on attend sans rien prendre.
+        val phaseActs = activePhaseActions()
+        if (phaseActs != null && phaseActs.isEmpty()) {
+            setState(STATE_WAITING, "Hors des phases horaires configurees")
+            nextAtMs = System.currentTimeMillis() + 60_000L
+            return
+        }
         // 1) Comptes en attente de confirmation : verifier, puis liker le post donne si besoin.
         if (handleOneWaitingConfirmation()) return
 
@@ -219,18 +250,105 @@ class WorkerEngine(
         }
     }
 
-    private fun pacingDelayMs(service: IgService): Long {
-        val base = maxOf(service.delay, store.minDelaySec)
+    private fun pacingDelayMs(service: IgService, account: IgAccount? = null): Long {
+        val base = if (account != null && account.delayOverrideSec > 0) {
+            account.delayOverrideSec
+        } else {
+            maxOf(service.delay, store.minDelaySec)
+        }
         val jitterMax = store.jitterSec.coerceAtLeast(0)
         val jitter = if (jitterMax > 0) Random.nextInt(jitterMax + 1) else 0
         return (base + jitter) * 1000L
     }
 
+    /** Repos anti-ban : tous les N accomplissements du compte, pause de R minutes. */
+    private fun applyAntiBanRest(username: String) {
+        val every = store.restEveryActions
+        if (every <= 0) return
+        val doneToday = store.tasksTodayFor(username)
+        if (doneToday > 0 && doneToday % every == 0) {
+            val until = System.currentTimeMillis() + store.restMinutes * 60_000L
+            store.setWaitUntil(username, until)
+            store.setHealth(username, "resting", "Repos anti-ban apres $doneToday taches", until)
+            log("@$username : repos anti-ban de ${store.restMinutes} min (pause prevue)")
+        }
+    }
+
+    private fun inActiveWindow(a: IgAccount, hour: Int): Boolean {
+        if (a.activeStartHour < 0 || a.activeEndHour < 0) return true
+        val s = a.activeStartHour; val e = a.activeEndHour
+        if (s == e) return true
+        return if (s < e) (hour >= s && hour < e) else (hour >= s || hour < e)
+    }
+
+    // ---- Phases horaires : lignes "HH:MM-HH:MM:like,follow" ----
+    private data class Phase(val startMin: Int, val endMin: Int, val actions: Set<String>)
+
+    private fun parsePhases(): List<Phase> {
+        val out = ArrayList<Phase>()
+        for (rawLine in store.phasesText.lines()) {
+            val line = rawLine.trim()
+            if (line.isEmpty() || line.startsWith("#")) continue
+            val parts = line.split(Regex("\\s+"))
+            if (parts.isEmpty()) continue
+            val range = parts[0].split("-")
+            if (range.size != 2) continue
+            fun mins(s: String): Int? {
+                val hp = s.trim().split(":")
+                if (hp.size != 2) return null
+                val h = hp[0].toIntOrNull() ?: return null
+                val m = hp[1].toIntOrNull() ?: return null
+                if (h !in 0..23 || m !in 0..59) return null
+                return h * 60 + m
+            }
+            val start = mins(range[0]) ?: continue
+            val end = mins(range[1]) ?: continue
+            val acts = if (parts.size >= 2) parts[1].split(",").map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
+            else setOf("like", "follow")
+            out.add(Phase(start, end, acts))
+        }
+        return out
+    }
+
+    /** null = pas de phases actives configurees ; sinon actions autorisees maintenant (vide = hors phase). */
+    private fun activePhaseActions(): Set<String>? {
+        if (!store.phasesEnabled) return null
+        val phases = parsePhases()
+        if (phases.isEmpty()) return null
+        val cal = Calendar.getInstance()
+        val nowMin = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+        val allowed = HashSet<String>()
+        for (ph in phases) {
+            val inside = if (ph.startMin <= ph.endMin) {
+                nowMin >= ph.startMin && nowMin < ph.endMin
+            } else {
+                nowMin >= ph.startMin || nowMin < ph.endMin
+            }
+            if (inside) allowed.addAll(ph.actions)
+        }
+        return allowed
+    }
+
     private fun pickAccount(service: IgService, exclude: Set<String> = emptySet()): IgAccount? {
         val now = System.currentTimeMillis()
         val cap = store.dailyCapPerAccount
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        val isLike = service.action.equals("like", true)
         val candidates = store.allAccounts().filter { a ->
-            a.enabled && !exclude.contains(a.username) && a.waitUntil <= now &&
+            // Sante : banni/absent/checkpoint en cours = jamais pris
+            val blockedHealth = (a.healthStatus == "banned" || a.healthStatus == "gone" ||
+                a.healthStatus == "checkpoint" || a.healthStatus == "quality_failed") &&
+                a.healthUntil > now
+            // Caps effectifs : override compte > limites API > plafond perso global
+            val hourCapEff = if (a.hourCapOverride > 0) a.hourCapOverride else if (isLike) a.likeHourCap else a.followHourCap
+            val dayCapEff = if (a.dayCapOverride > 0) a.dayCapOverride else if (isLike) a.likeDayCap else a.followDayCap
+            val hourUsed = if (isLike) maxOf(a.likeHourUsed, store.tasksLastHourFor(a.username, "like"))
+                else maxOf(a.followHourUsed, store.tasksLastHourFor(a.username, "follow"))
+            val dayUsed = if (isLike) a.likeDayUsed else a.followDayUsed
+            val overHour = hourCapEff > 0 && hourUsed >= hourCapEff
+            val overDay = dayCapEff > 0 && dayUsed >= dayCapEff
+            a.enabled && !exclude.contains(a.username) && a.waitUntil <= now && !blockedHealth &&
+                inActiveWindow(a, hour) && !overHour && !overDay &&
                 !(service.action.equals("follow", true) && a.confirmState == "none") &&
                 !(service.action.equals("follow", true) && a.confirmState == "waiting") &&
                 !(service.action.equals("follow", true) && a.confirmState == "failed") &&
@@ -293,7 +411,12 @@ class WorkerEngine(
                 when (e.code) {
                     "account_limit", "account_paused" -> {
                         val wait = if (e.retryAfterSec > 0) e.retryAfterSec else 900
-                        store.setWaitUntil(account.username, System.currentTimeMillis() + wait * 1000L)
+                        val until = System.currentTimeMillis() + wait * 1000L
+                        store.setWaitUntil(account.username, until)
+                        val lim = try { JSONObject(e.raw).optString("limit", "") } catch (ex: Exception) { "" }
+                        val detail = if (e.code == "account_paused") "Pause PR.SOCIAL (actions non vues)"
+                            else "Limite rythme" + if (lim.isNotEmpty()) " $lim" else ""
+                        store.setHealth(account.username, if (e.code == "account_paused") "resting" else "limited", detail, until)
                         log("@${account.username} en limite/pause ${wait}s : ${e.friendly()}")
                         return false
                     }
@@ -302,9 +425,24 @@ class WorkerEngine(
                         log("@${account.username} pas encore confirme : premier like = examen")
                         return false
                     }
-                    "account_check_pending", "account_check_failed", "account_not_linked" -> {
+                    "account_check_pending" -> {
                         store.setWaitUntil(account.username, System.currentTimeMillis() + 600_000L)
-                        log("@${account.username} bloque (${e.code}) : ${e.friendly()}")
+                        store.setHealth(account.username, "limited", "Verification qualite en attente", System.currentTimeMillis() + 600_000L)
+                        log("@${account.username} verification en attente : ${e.friendly()}")
+                        return false
+                    }
+                    "account_check_failed" -> {
+                        val until = System.currentTimeMillis() + 24L * 3_600_000L
+                        store.setWaitUntil(account.username, System.currentTimeMillis() + 3_600_000L)
+                        store.setHealth(account.username, "quality_failed", "Profil refuse par le controle qualite PR.SOCIAL", until)
+                        log("@${account.username} profil refuse (qualite) : ${e.friendly()}")
+                        return false
+                    }
+                    "account_not_linked" -> {
+                        val until = System.currentTimeMillis() + 600_000L
+                        store.setWaitUntil(account.username, until)
+                        store.setHealth(account.username, "gone", "Non lie a ta cle (delie ou banni cote API ?)", until)
+                        log("@${account.username} non lie : ${e.friendly()}")
                         return false
                     }
                     else -> throw e // empty/flood/token... : gere par la boucle
@@ -358,6 +496,12 @@ class WorkerEngine(
                 val hid = store.addHistory(full, "taken")
                 histIds[full.account + "#" + full.orderId] = hid
                 orderByPair[full.account + "#" + full.orderId] = full
+                val freshAcc = store.getAccount(full.account)
+                if (freshAcc != null && (freshAcc.healthStatus == "checkpoint" || freshAcc.healthStatus == "banned" || freshAcc.healthStatus == "gone")) {
+                    try { api.ignore(full.orderId, full.account) } catch (e: ApiException) { }
+                    store.updateHistoryStatus(hid, "ignored", "compte en sante checkpoint/banni")
+                    continue
+                }
                 setState(STATE_WORKING, "Ordre ${full.orderId} pour @${full.account} (${formatUsd(full.reward)})")
                 val result = dispatchAndWait(full)
                 when (result) {
@@ -365,6 +509,20 @@ class WorkerEngine(
                     RESULT_CANCEL -> {
                         try { api.cancel(full.orderId, full.account) } catch (e: ApiException) { log("cancel: ${e.friendly()}") }
                         store.updateHistoryStatus(hid, "cancelled")
+                    }
+                    RESULT_CHECKPOINT -> {
+                        try { api.ignore(full.orderId, full.account) } catch (e: ApiException) { }
+                        store.updateHistoryStatus(hid, "checkpoint", "Instagram checkpoint detecte")
+                        val until = System.currentTimeMillis() + store.checkpointRestHours * 3_600_000L
+                        store.setWaitUntil(full.account, until)
+                        store.setHealth(full.account, "checkpoint", "Instagram limite ce compte (checkpoint)", until)
+                        log("@${full.account} CHECKPOINT (batch) : pause ${store.checkpointRestHours}h")
+                    }
+                    RESULT_SESSION -> {
+                        try { api.ignore(full.orderId, full.account) } catch (e: ApiException) { }
+                        store.updateHistoryStatus(hid, "session_expired", "Session expiree")
+                        store.setHealth(full.account, "session_expired", "Session expiree : reconnecte ce compte", System.currentTimeMillis() + 3_600_000L)
+                        log("@${full.account} session expiree (batch)")
                     }
                     else -> {
                         try { api.ignore(full.orderId, full.account) } catch (e: ApiException) { log("ignore: ${e.friendly()}") }
@@ -397,6 +555,7 @@ class WorkerEngine(
                                 if (ord != null) {
                                     if (hid != null) store.updateHistoryStatus(hid, if (status == "on_check") "on_check" else "ok")
                                     store.accountCompletedOne(acc, reward)
+                                    applyAntiBanRest(acc)
                                 }
                             }
                         }
@@ -425,6 +584,7 @@ class WorkerEngine(
                         log("Ordre ${order.orderId} confirme : +${formatUsd(reward)}")
                     }
                     store.accountCompletedOne(order.account, reward)
+                    applyAntiBanRest(order.account)
                 } catch (e: ApiException) {
                     store.updateHistoryStatus(histId, "error", e.code)
                     log("Check refuse pour ${order.orderId} : ${e.friendly()}")
@@ -432,7 +592,25 @@ class WorkerEngine(
                         log("Assignation expiree (>600s) : aucun paiement, l'ordre retourne au pool.")
                     }
                 }
-                nextAtMs = System.currentTimeMillis() + pacingDelayMs(service)
+                nextAtMs = System.currentTimeMillis() + pacingDelayMs(service, store.getAccount(order.account))
+            }
+            RESULT_CHECKPOINT -> {
+                // Instagram a bloque/limite : on ne rapporte RIEN, on libere l'ordre et on met le compte au repos long.
+                try { api.ignore(order.orderId, order.account) } catch (e: ApiException) { }
+                store.updateHistoryStatus(histId, "checkpoint", "Instagram checkpoint/limite detecte dans la page")
+                val until = System.currentTimeMillis() + store.checkpointRestHours * 3_600_000L
+                store.setWaitUntil(order.account, until)
+                store.setHealth(order.account, "checkpoint", "Instagram limite ce compte (checkpoint)", until)
+                log("@${order.account} CHECKPOINT Instagram : pause de ${store.checkpointRestHours}h, ordre libere sans rapport")
+                nextAtMs = System.currentTimeMillis() + pacingDelayMs(service, store.getAccount(order.account))
+            }
+            RESULT_SESSION -> {
+                try { api.ignore(order.orderId, order.account) } catch (e: ApiException) { }
+                store.updateHistoryStatus(histId, "session_expired", "Session Instagram expiree/absente")
+                val until = System.currentTimeMillis() + 3_600_000L
+                store.setHealth(order.account, "session_expired", "Session expiree : reconnecte ce compte", until)
+                log("@${order.account} session expiree : reconnecte-le depuis Comptes (menu > Reconnecter)")
+                nextAtMs = System.currentTimeMillis() + 5000L
             }
             RESULT_CANCEL -> {
                 try { api.cancel(order.orderId, order.account) } catch (e: ApiException) { log("cancel: ${e.friendly()}") }
@@ -455,7 +633,9 @@ class WorkerEngine(
         currentOrder = order
         acceptingResults = true
         synchronized(lock) { pendingResult = null }
-        callback?.onDispatch(order)
+        val handler = onDispatchRequest
+        if (handler != null) handler(order)
+        else log("Aucun handler d'execution : demarre depuis l'app ou le service")
         // TTL 600s, marge de securite : on libere a deadline-80s (520s) si l'utilisateur n'a rien fait.
         val safetyDeadline = order.deadlineMs - 80_000L
         synchronized(lock) {
@@ -476,6 +656,109 @@ class WorkerEngine(
         val res = synchronized(lock) { pendingResult ?: RESULT_IGNORE }
         currentOrder = null
         return res
+    }
+
+    // ---- Inter-follow interne : TES comptes suivent TON compte cible (hors PR.SOCIAL, rien a reporter) ----
+    fun stopInterfollow() {
+        interfollStop = true
+        log("Arret demande de la file inter-follow")
+    }
+
+    fun startInterfollow(targetRaw: String, maxSources: Int) {
+        val target = UsernameNorm.normalize(targetRaw)
+        if (target == null) {
+            log("Inter-follow : pseudo cible invalide ($targetRaw)")
+            return
+        }
+        if (!interfollRunning.compareAndSet(false, true)) {
+            log("Inter-follow deja en cours")
+            return
+        }
+        interfollStop = false
+        val t = Thread({
+            try {
+                runInterfollow(target, maxSources.coerceIn(1, 500))
+            } catch (e: Exception) {
+                log("Inter-follow erreur : ${e.message}")
+            } finally {
+                interfollRunning.set(false)
+            }
+        }, "prworker-interfollow")
+        t.isDaemon = true
+        t.start()
+    }
+
+    private fun runInterfollow(target: String, maxSources: Int) {
+        val sources = store.allAccounts().filter {
+            it.enabled && it.username != target &&
+                it.healthStatus != "banned" && it.healthStatus != "gone" && it.healthStatus != "checkpoint"
+        }
+        if (sources.isEmpty()) {
+            log("Inter-follow : aucun compte source actif")
+            return
+        }
+        val planned = sources.take(maxSources)
+        log("Inter-follow interne vers @$target : ${planned.size} source(s) prevue(s), confirmation requise par compte")
+        log("Rappel : faire suivre 500 comptes a un seul d'un coup = motif de spam classique. Petit nombre, delai ${store.interfollDelaySec}s min.")
+        var done = 0
+        for (src in planned) {
+            if (interfollStop) {
+                log("Inter-follow arrete par l'utilisateur")
+                break
+            }
+            val now0 = System.currentTimeMillis()
+            if (src.waitUntil > now0) {
+                log("Inter-follow : @${src.username} en pause, passe au suivant")
+                continue
+            }
+            val cap = store.interfollDailyCap
+            if (cap > 0 && store.countTodayAction(src.username, "interfollow", "interfollow_done") >= cap) {
+                log("Inter-follow : @${src.username} a atteint son plafond du jour ($cap)")
+                continue
+            }
+            val order = WorkOrder(
+                orderId = 0L,
+                url = "https://www.instagram.com/$target/",
+                account = src.username,
+                reward = 0.0,
+                serviceId = 0,
+                action = "interfollow",
+                deadlineMs = System.currentTimeMillis() + 600_000L,
+                confirmOnly = true
+            )
+            val hid = store.addHistory(order, "taken")
+            setState(STATE_WORKING, "Inter-follow @${src.username} -> @$target")
+            val result = dispatchAndWait(order)
+            when (result) {
+                RESULT_DONE -> {
+                    store.updateHistoryStatus(hid, "interfollow_done")
+                    done++
+                    val waitMs = store.interfollDelaySec * 1000L + Random.nextLong(30_001L)
+                    val until = System.currentTimeMillis() + waitMs
+                    store.setWaitUntil(src.username, until)
+                    store.setHealth(src.username, "resting", "Pause inter-follow", until)
+                    log("Inter-follow fait : @${src.username} -> @$target (pause ${waitMs / 1000}s pour ce compte)")
+                }
+                RESULT_CHECKPOINT -> {
+                    store.updateHistoryStatus(hid, "checkpoint", "Instagram checkpoint pendant inter-follow")
+                    val until = System.currentTimeMillis() + store.checkpointRestHours * 3_600_000L
+                    store.setWaitUntil(src.username, until)
+                    store.setHealth(src.username, "checkpoint", "Instagram limite ce compte (checkpoint)", until)
+                    log("@${src.username} CHECKPOINT pendant l'inter-follow : arret de la rafale")
+                    break
+                }
+                RESULT_SESSION -> {
+                    store.updateHistoryStatus(hid, "session_expired", "Session expiree")
+                    store.setHealth(src.username, "session_expired", "Session expiree : reconnecte ce compte", System.currentTimeMillis() + 3_600_000L)
+                    log("@${src.username} session expiree pour l'inter-follow : reconnecte-le")
+                }
+                else -> {
+                    store.updateHistoryStatus(hid, "ignored")
+                    log("Inter-follow ignore pour @${src.username}")
+                }
+            }
+        }
+        log("Inter-follow termine : $done suivi(s) fait(s) vers @$target")
     }
 
     /** Confirmation IG : etats none/waiting/checking/failed/confirmed via /accounts/confirm. */

@@ -36,7 +36,18 @@ data class IgAccount(
     var followDayUsed: Int = 0,
     var followDayCap: Int = 0,
     var waitUntil: Long = 0L, // epoch ms : ne pas redemander avant
-    var updatedAt: Long = 0L
+    var updatedAt: Long = 0L,
+    // Sante detectee localement (classification d'erreurs, jamais inventee)
+    var healthStatus: String = "",   // ok|limited|resting|checkpoint|banned|gone|session_expired|quality_failed
+    var healthDetail: String = "",
+    var healthUntil: Long = 0L,
+    // Anti-ban par compte (vide/0/-1 = defauts globaux)
+    var proxyUrl: String = "",
+    var delayOverrideSec: Int = 0,
+    var hourCapOverride: Int = 0,
+    var dayCapOverride: Int = 0,
+    var activeStartHour: Int = -1,
+    var activeEndHour: Int = -1
 ) {
     fun ready(nowMs: Long): Boolean =
         enabled && username.isNotBlank() && waitUntil <= nowMs

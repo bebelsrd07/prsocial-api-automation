@@ -77,6 +77,16 @@ class ExecutorActivity : Activity() {
         }
 
         @JavascriptInterface
+        fun checkpointDetected(detail: String) {
+            handler.post { if (!finished) finishWith(WorkerEngine.RESULT_CHECKPOINT) }
+        }
+
+        @JavascriptInterface
+        fun sessionExpired() {
+            handler.post { if (!finished) finishWith(WorkerEngine.RESULT_SESSION) }
+        }
+
+        @JavascriptInterface
         fun log(msg: String) {
             handler.post { tvSub.text = "Instagram : $msg" }
         }
@@ -106,7 +116,11 @@ class ExecutorActivity : Activity() {
         tvAccount.text = "@$account"
         tvSub.text = buildSub()
         val btnDone = findViewById<Button>(R.id.btnDone)
-        btnDone.text = if (confirmOnly) "♥  J'ai liké ce post" else "♥  J'ai fait l'action"
+        btnDone.text = when {
+            action == "interfollow" -> "✓  J'ai suivi ce compte"
+            confirmOnly -> "♥  J'ai liké ce post"
+            else -> "♥  J'ai fait l'action"
+        }
         if (store.autoClickOn && allowAuto) autoHint.visibility = View.VISIBLE
 
         findViewById<Button>(R.id.btnBack).setOnClickListener { onBackPressed() }
@@ -120,7 +134,9 @@ class ExecutorActivity : Activity() {
 
     private fun buildSub(): String {
         val money = String.format(java.util.Locale.US, "$%.4f", reward)
-        return if (confirmOnly) {
+        return if (action == "interfollow") {
+            "Inter-follow interne : @${account} suit ce profil (hors PR.SOCIAL, rien a reporter)"
+        } else if (confirmOnly) {
             "Confirmation du compte · like le post puis reviens"
         } else {
             "Ordre #$orderId · $action · $money · fais l'action sur ce compte"
@@ -157,6 +173,7 @@ class ExecutorActivity : Activity() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 progress.visibility = View.GONE
+                detectBlockedPage(view)
                 if (store.autoClickOn && allowAuto && !finished) {
                     handler.postDelayed({ injectAutoClick() }, 2500L)
                 }
@@ -179,6 +196,25 @@ class ExecutorActivity : Activity() {
         } else {
             webView.loadUrl(startUrl)
         }
+    }
+
+    /** Detection checkpoint / limite Instagram / session expiree a partir du texte visible. */
+    private fun detectBlockedPage(view: WebView?) {
+        if (view == null || finished) return
+        val js = """
+            (function(){
+              try {
+                var u = location.href.toLowerCase();
+                var t = (document.body ? document.body.innerText : '').toLowerCase();
+                var phrases = ['try again later','we limit how often','temporarily blocked','suspicious activity','confirm your identity','help us confirm','we detected unusual','action blocked','unusual activity','challenge required','we restrict certain activity'];
+                var hit = '';
+                for (var i=0;i<phrases.length;i++){ if (t.indexOf(phrases[i]) >= 0) { hit = phrases[i]; break; } }
+                if (u.indexOf('/challenge') >= 0 || hit) { window.AndroidBridge.checkpointDetected(hit || u); return; }
+                if (u.indexOf('/accounts/login') >= 0) { window.AndroidBridge.sessionExpired(); return; }
+              } catch(e) {}
+            })();
+        """.trimIndent()
+        try { view.evaluateJavascript(js, null) } catch (e: Exception) { }
     }
 
     private fun injectAutoClick() {
@@ -234,6 +270,8 @@ class ExecutorActivity : Activity() {
         data.putExtra("order_id", orderId)
         data.putExtra("account", account)
         data.putExtra("confirm_only", confirmOnly)
+        data.putExtra("browse_only", intent.getBooleanExtra("browse_only", false))
+        data.putExtra("local_confirm", intent.getBooleanExtra("local_confirm", false))
         data.putExtra("expired", expired)
         data.putExtra("from_auto", fromAuto)
         setResult(Activity.RESULT_OK, data)

@@ -55,6 +55,17 @@ python3 -m unittest discover tests -v
 
 `preview/index.html` : maquette navigable de l'interface (aucun appel réseau, données fictives), dans un cadre téléphone. Servir le dossier `preview/` avec n'importe quel serveur statique.
 
+## Nouveautés (retour captures officielles + demandes)
+
+- **Interface type app officielle** : thème clair bleu/blanc, onglets **Travail / Comptes / Journal / Plus**, carte bleue « Gagné aujourd'hui » (compteurs ♥/👤+ du jour), rangée de comptes ronds scrollable avec anneau de statut et **+ Ajouter**, carte interrupteur « Travail actif/désactivé — X comptes prêts ».
+- **Comptes façon capture** : lignes avatar + pseudo + statut coloré (« Pause … jusqu'à HH:MM », « Limite … », « Checkpoint … », « Session expirée »), heure de dernière activité, compteur du jour, menu **⋮** : Détails, **Reconnecter**, Session, Confirmer, **éteindre/allumer (interrupteur)**, Timers/limites/proxy par compte, Délier. Tri (nom/récents/prêts) + synchro en haut à droite, gros bouton **+ Ajouter**.
+- **Arrière-plan écran éteint** : `WorkerService` foreground (notification d'état + notification haute priorité « Ordre prêt »), WakeLock pendant les cycles, `START_STICKY`, redémarrage après reboot (optionnel), bouton d'exemption batterie. Deux modes d'exécution : **écran** (semi-auto, vérifiable) et **headless expérimental** (WebView de service, sans écran — Instagram peut le détecter/bloquer : désactivé par défaut).
+- **Gestion d'erreurs & santé des comptes** : classification de chaque erreur API (`account_limit` avec champ `limit`, `account_paused`, `account_check_failed`, `account_not_linked`...) et détection dans la page Instagram (phrases checkpoint/limite, page `/challenge`, `/accounts/login`) → compte mis en pause longue (`checkpointRestHours`), ordre libéré **sans** rapport, journalisation. Champs `health_status/detail/until` par compte, affichés en rouge/orange/vert.
+- **Anti-ban** (réduction de risque, **aucun système n'est infaillible**) : pause mini + aléa par compte, plafonds heure/jour effectifs (override compte > limites officielles `/accounts/limits` > plafond global), plage horaire par compte, **repos programmés** (tous les N accomplissements), phases horaires globales, proxy **conservé par compte** (limite Android : pas de proxy WebView par compte sans app VPN/proxy par-app — le pacing reste la vraie protection).
+- **Navigateur PR.SOCIAL intégré** (`BrowserActivity`) : compte, solde/retraits et clé API (`pr.social/worker/key`) — car l'API n'a pas d'endpoint de paiement. Séparé de l'executor Instagram.
+- **Timers & phases** : réglages globaux (pause, aléa, plafond/jour, sommeil), timers par compte (pause, caps, plage horaire, proxy), et **phases horaires** automatiques par lignes `HH:MM-HH:MM like,follow` avec presets.
+- **Inter-follow interne** : tes comptes suivent ton compte cible (hors PR.SOCIAL, rien à reporter), file séquentielle avec pause par compte (réglable), plafond/jour par source, arrêt sur checkpoint. Petits nombres recommandés.
+
 ## Sécurité
 
 - Clé API et `sessionid` chiffrés au repos (Keystore AES-GCM), jamais loggés, `allowBackup=false`.
@@ -72,7 +83,11 @@ android/                     App Kotlin (minSdk 28, framework only)
     api/PrSocialApi.kt       Client officiel v1 (tous endpoints worker)
     data/Store.kt            SQLite + Keystore (clé API, sessionid)
     data/Models.kt           Modèles + normalisation des pseudos
-    worker/WorkerEngine.kt   Boucle worker (pacing, TTL 520s, batch/single, confirmation)
+    worker/WorkerEngine.kt   Boucle worker (pacing, TTL 520s, batch/single, phases, sante, inter-follow)
+    worker/WorkerService.kt  Service foreground arriere-plan (notification, WakeLock)
+    worker/HeadlessExecutor.kt Execution sans ecran experimentale
+    worker/BootReceiver.kt   Redemarrage apres reboot (optionnel)
+    BrowserActivity.kt       Navigateur PR.SOCIAL integre (paiement)
 worker/prsocial_client.py    Client Python de référence (Termux/tests)
 preview/index.html           Démo visuelle navigable
 docs/API_ET_PROJETS_EXISTANTS.md  Recherche API + projets existants

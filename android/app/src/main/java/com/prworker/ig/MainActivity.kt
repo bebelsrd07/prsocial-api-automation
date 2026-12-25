@@ -2201,9 +2201,7 @@ La vraie protection anti-ban reste le rythme : pause, plafonds, repos.""")
         try {
             startActivityForResult(intent, REQ_EXPORT_DOC)
         } catch (e: Exception) {
-            showMessage("Export du journal", "Aucune application disponible pour créer un fichier : ${e.message}
-
-Utilise plutôt le bouton « Copier le journal ».")
+            showMessage("Export du journal", "Aucune application disponible pour créer un fichier : ${e.message}\n\nUtilise plutôt le bouton « Copier le journal ».")
         }
     }
 

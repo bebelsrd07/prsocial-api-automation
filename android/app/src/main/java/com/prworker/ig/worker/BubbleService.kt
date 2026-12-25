@@ -3,6 +3,7 @@ package com.prworker.ig.worker
 import android.app.Notification
 import android.app.PendingIntent
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.Color
@@ -178,7 +179,7 @@ class BubbleService : Service() {
     }
 
     private fun setupOverlay() {
-        wm = getSystemService(WINDOW_MANAGER_SERVICE) as WindowManager
+        wm = getSystemService(Context.WINDOW_MANAGER_SERVICE) as WindowManager
         val box = LinearLayout(this)
         box.orientation = LinearLayout.VERTICAL
 

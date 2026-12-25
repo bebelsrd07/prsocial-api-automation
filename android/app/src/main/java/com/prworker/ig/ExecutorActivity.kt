@@ -19,7 +19,6 @@ import android.widget.TextView
 import com.prworker.ig.data.Store
 import com.prworker.ig.data.IgAccount
 import com.prworker.ig.data.UsernameNorm
-import com.prworker.ig.data.Store
 import com.prworker.ig.worker.WorkerEngine
 
 /**

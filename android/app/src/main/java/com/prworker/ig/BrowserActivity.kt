@@ -119,7 +119,7 @@ class BrowserActivity : Activity() {
                 super.onPageFinished(view, url)
                 progress.visibility = android.view.View.GONE
                 try {
-                    if (::urlEt.isInitialized && !urlEt.hasFocus() && !url.isNullOrBlank()) {
+                    if (!urlEt.hasFocus() && !url.isNullOrBlank()) {
                         urlEt.setText(url)
                     }
                 } catch (e: Exception) { }

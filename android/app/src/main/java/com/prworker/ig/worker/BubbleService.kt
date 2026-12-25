@@ -302,7 +302,10 @@ class BubbleService : Service() {
                         val bubbleW = dp(56)
                         lp.x = (startX + dx).toInt().coerceIn(0, (metrics.widthPixels - bubbleW).coerceAtLeast(0))
                         lp.y = (startY + dy).toInt().coerceIn(0, (metrics.heightPixels - bubbleW).coerceAtLeast(0))
-                        try { wm.updateViewLayout(root, lp) } catch (e: Exception) { }
+                        val r = root
+                        if (r != null) {
+                            try { wm.updateViewLayout(r, lp) } catch (e: Exception) { }
+                        }
                     }
                     true
                 }

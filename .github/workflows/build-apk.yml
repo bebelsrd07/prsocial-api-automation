@@ -67,6 +67,12 @@ jobs:
           lines = log.read_text(errors='ignore').splitlines() if log.exists() else []
           n = 0
           for line in lines:
+              if '.kt' in line and any(c.isdigit() for c in line):
+                  print(f"::error::{line.strip().replace('%', '%25')[:400]}")
+                  n += 1
+                  if n >= 60:
+                      break
+                  continue
               m = re.search(r'([A-Za-z0-9_./-]+\.kt):(\d+):\d+: (.*)', line)
               if m:
                   rel = m.group(1)

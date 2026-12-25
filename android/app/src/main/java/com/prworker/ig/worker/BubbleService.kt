@@ -179,7 +179,7 @@ class BubbleService : Service() {
     }
 
     private fun setupOverlay() {
-        wm = getSystemService(Context.WINDOW_MANAGER_SERVICE) as WindowManager
+        wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         val box = LinearLayout(this)
         box.orientation = LinearLayout.VERTICAL
 

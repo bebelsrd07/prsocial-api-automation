@@ -55,7 +55,11 @@ python3 -m unittest discover tests -v
 
 `preview/index.html` : maquette navigable de l'interface (aucun appel réseau, données fictives), dans un cadre téléphone. Servir le dossier `preview/` avec n'importe quel serveur statique.
 
-## Nouveautés (retour captures officielles + demandes)
+## Nouveautés v3 (demandes suivantes)
+
+Voir section dédiée ci-dessous.
+
+## Nouveautés v2 (retour captures officielles + demandes)
 
 - **Interface type app officielle** : thème clair bleu/blanc, onglets **Travail / Comptes / Journal / Plus**, carte bleue « Gagné aujourd'hui » (compteurs ♥/👤+ du jour), rangée de comptes ronds scrollable avec anneau de statut et **+ Ajouter**, carte interrupteur « Travail actif/désactivé — X comptes prêts ».
 - **Comptes façon capture** : lignes avatar + pseudo + statut coloré (« Pause … jusqu'à HH:MM », « Limite … », « Checkpoint … », « Session expirée »), heure de dernière activité, compteur du jour, menu **⋮** : Détails, **Reconnecter**, Session, Confirmer, **éteindre/allumer (interrupteur)**, Timers/limites/proxy par compte, Délier. Tri (nom/récents/prêts) + synchro en haut à droite, gros bouton **+ Ajouter**.
@@ -65,6 +69,15 @@ python3 -m unittest discover tests -v
 - **Navigateur PR.SOCIAL intégré** (`BrowserActivity`) : compte, solde/retraits et clé API (`pr.social/worker/key`) — car l'API n'a pas d'endpoint de paiement. Séparé de l'executor Instagram.
 - **Timers & phases** : réglages globaux (pause, aléa, plafond/jour, sommeil), timers par compte (pause, caps, plage horaire, proxy), et **phases horaires** automatiques par lignes `HH:MM-HH:MM like,follow` avec presets.
 - **Inter-follow interne** : tes comptes suivent ton compte cible (hors PR.SOCIAL, rien à reporter), file séquentielle avec pause par compte (réglable), plafond/jour par source, arrêt sur checkpoint. Petits nombres recommandés.
+
+## Nouveautés v3 (demandes suivantes)
+
+- **Lien du navigateur PR.SOCIAL modifiable** (Plus > Paiements) : colle ton **lien de parrainage** complet pour inviter quelqu'un à créer un nouveau compte PR.SOCIAL avec ton code, ou une page précise (paiement, clé API). La barre d'adresse du navigateur intégré est aussi éditable et le lien tapé devient le lien d'entrée par défaut.
+- **Aide « ? » sur chaque paramètre** : rythmes, anti-ban, phases horaires, inter-follow, bulle, thème, timers par compte, clé API... un petit point d'interrogation ouvre une explication simple, complète et fermable (« Compris »).
+- **Thème clair / système / sombre doux** (Plus > Apparence) : palette bleu-gris « pas très sombre », appliquée immédiatement et mémorisée.
+- **Bulle flottante** (Plus > Apparence, interrupteur désactivable) : petit rond « PR » tactile et déplaçable par-dessus toutes les apps ; un toucher ouvre un panneau (état, ordre en cours, comptes prêts, Démarrer/Arrêter, Ouvrir l'app, Masquer la bulle). Autorisation Android « affichage par-dessus d'autres applications » guidée.
+- **Export du journal** (Plus > Journal & dépannage) : fichier `.txt` via le sélecteur Android ou copie presse-papiers — toutes les actions, erreurs et statuts, **sans aucun secret** (ni clé API, ni sessionid), à joindre en cas de bug.
+- **Validation du bon compte Instagram à la reconnexion** : après connexion dans l'Executor (un compte Meta peut contenir plusieurs comptes IG), l'écran « Choisir le compte et valider » liste les comptes détectés dans la page (profil, navigation, sélecteur Meta) ; la session n'est enregistrée que pour le compte sélectionné. En mode reconnexion, les pages de login/challenge ne ferment plus l'écran.
 
 ## Sécurité
 

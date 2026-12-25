@@ -64,16 +64,38 @@ jobs:
           python3 - <<'PY'
           import re, pathlib
           log = pathlib.Path('/tmp/gradle.log')
-          if log.exists():
-              n = 0
-              for line in log.read_text(errors='ignore').splitlines():
-                  m = re.match(r'e: file://.*/(.+?\.kt):(\d+):\d+: (.*)', line)
-                  if m:
-                      print(f"::error file={m.group(1)},line={m.group(2)}::{m.group(3)}")
+          lines = log.read_text(errors='ignore').splitlines() if log.exists() else []
+          n = 0
+          for line in lines:
+              m = re.search(r'([A-Za-z0-9_./-]+\.kt):(\d+):\d+: (.*)', line)
+              if m:
+                  print(f"::error file={m.group(1)},line={m.group(2)}::{m.group(3)}")
+                  n += 1
+                  continue
+              m2 = re.search(r'([A-Za-z0-9_./-]+\.xml):(\d+): (.*error.*)', line, re.I)
+              if m2:
+                  print(f"::error file={m2.group(1)},line={m2.group(2)}::{m2.group(3).strip()}")
+                  n += 1
+                  continue
+              if re.search(r'error:|Execution failed|FAILURE:|What went wrong|AAPT|Duplicate resources|already exists', line, re.I):
+                  msg = line.strip().replace('%', '%25')
+                  if msg:
+                      print(f"::error::{msg[:400]}")
                       n += 1
-                      if n >= 30:
-                          break
+              if n >= 40:
+                  break
+          if n == 0 and lines:
+              for line in lines[-25:]:
+                  print(f"::error::{line.strip().replace('%', '%25')[:400]}")
           PY
+
+      - name: Upload gradle log (on failure)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gradle-failure-log
+          path: /tmp/gradle.log
+          if-no-files-found: ignore
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4

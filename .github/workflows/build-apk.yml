@@ -84,9 +84,12 @@ jobs:
                       n += 1
               if n >= 40:
                   break
-          if n == 0 and lines:
-              for line in lines[-25:]:
-                  print(f"::error::{line.strip().replace('%', '%25')[:400]}")
+          # Toujours joindre la fin du log : certaines erreurs du compilateur
+          # n'apparaissent pas sous la forme "e: fichier.kt:l:c:".
+          for line in lines[-60:]:
+              s = line.strip()
+              if s:
+                  print(f"::error::{s.replace('%', '%25')[:400]}")
           PY
 
       - name: Upload gradle log (on failure)

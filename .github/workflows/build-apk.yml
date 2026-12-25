@@ -54,7 +54,26 @@ jobs:
 
       - name: Build debug APK
         working-directory: android
-        run: ./gradlew assembleDebug --stacktrace
+        run: |
+          set -o pipefail
+          ./gradlew assembleDebug --stacktrace 2>&1 | tee /tmp/gradle.log
+
+      - name: Surface compile errors as annotations
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          import re, pathlib
+          log = pathlib.Path('/tmp/gradle.log')
+          if log.exists():
+              n = 0
+              for line in log.read_text(errors='ignore').splitlines():
+                  m = re.match(r'e: file://.*/(.+?\.kt):(\d+):\d+: (.*)', line)
+                  if m:
+                      print(f"::error file={m.group(1)},line={m.group(2)}::{m.group(3)}")
+                      n += 1
+                      if n >= 30:
+                          break
+          PY
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4

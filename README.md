@@ -1,2 +1,81 @@
-# prsocial-api-automation
-automatisation des tâches multicomptes jusque 500 compte Instagram en même temps
+# PR Worker IG — Android 9 (Motorola Z3 Play)
+
+Application Android native pour piloter **jusqu'à 500 comptes Instagram** via l'**API officielle PR.SOCIAL Worker v1**, avec une interface dans l'esprit du **PR Worker Telegram** (statut du worker, gains du jour, tâches, comptes, réglages).
+
+> **Oui, 500 comptes via l'API, c'est réel** : la doc officielle indique 500 comptes actifs par clé par défaut, `/accounts/add` jusqu'à 1000 usernames/appel, `/getOrders` 200 ordres/appel et `/report` 500/appel. Détails et projets existants (Rhythm Studio, WanzWorker, bots Telegram/Termux...) : voir [docs/API_ET_PROJETS_EXISTANTS.md](docs/API_ET_PROJETS_EXISTANTS.md).
+>
+> **Nuance essentielle** : l'API donne les ordres et paie si Instagram *voit* l'action (like/follow = `on_check`). Elle ne clique pas à ta place sur Instagram : l'app ouvre donc Instagram connecté au bon compte, tu fais l'action, l'app signale.
+
+## Interface (type PR Worker Telegram)
+
+- **Accueil** — carte de statut (🟢 Éveillé · ⏳ Pacing · 🌙 Dort · ⏸ Pause · ⚫ Éteint), boutons Démarrer/Pause/Stop, gains du jour, comptes prêts x/500, ordre en cours avec compte à rebours 600 s, journal.
+- **Tâches** — services Instagram like/follow (`/services`) avec récompense et ordres libres, bouton « Prendre un ordre », historique local des statuts (ok / on_check / erreur...).
+- **Comptes** — liaison en masse (un pseudo par ligne → `/accounts/add`, chunks de 200), synchro complète (comptes + limites `/accounts/limits` + confirmation `/accounts/confirm`), recherche, pages de 50, badges confirmation (*none/waiting/checking/confirmed*) et qualité, limites like/follow du jour, import `sessionid` chiffré par compte, déliaison.
+- **Gains** — totaux locaux d'après `/check` et `/report` (pas d'endpoint `/balance` officiel), par compte, compteur `on_check`.
+- **Réglages** — clé `prsa_` chiffrée (Android Keystore), test `/health` + `/services`, toggles like/follow, mode batch, auto-clic expérimental (désactivé par défaut), rythme (pause mini, aléa, plafond perso/jour), sommeil nocturne.
+
+## Téléphone visé
+
+| | |
+|---|---|
+| Modèle | Motorola Moto Z3 Play |
+| Android | 9 (Pie) → `minSdk = 28` |
+| RAM/CPU | 4 Go / Snapdragon 636 → app Kotlin framework-only, SQLite, listes paginées |
+
+## Installation de l'APK (sans Android Studio)
+
+1. Pousse ce dépôt sur GitHub (le workflow `.github/workflows/build-apk.yml` se déclenche sur push des dossiers `android/**`).
+2. Onglet **Actions** → run « Build APK (Android 9+) » → artifact **pr-worker-ig-debug-apk** → télécharge l'APK, copie-le sur le téléphone, autorise « Sources inconnues » pour l'installer.
+3. Ou sur étiquette `v*` : l'APK est joint à la **Release** GitHub.
+4. Ou en local : Android Studio → ouvrir `android/` → Run (Java 17, SDK 34).
+
+## Démarrage (1ère fois)
+
+1. Sur pr.social : demande une clé via **Support → ticket « API key »** (elle apparaît dans *Developer area*). Une clé commence par `prsa_`.
+2. Dans l'app : **Réglages** → colle la clé → **Tester l'API**.
+3. **Comptes** → colle tes pseudos IG (compteurs publics, non liés à ton profil sur le site) → **Lier** → **Synchroniser**.
+4. Pour chaque compte, confirme-le : bouton **Confirmer** (1er like = examen ; sinon `?post=1` donne un post à liker).
+5. Optionnel mais recommandé : **Session** → importe le `sessionid` du compte (cookie, *jamais* le mot de passe). Sinon, connecte-toi à la main dans l'écran Instagram de l'app.
+6. **Accueil → Démarrer** : l'app prend un ordre (`/getOrder`), ouvre Instagram, tu fais le like/follow, tu touches « J'ai fait l'action » → `/check`. Respecte le pacing (15 s mini, limites heure/jour PR.SOCIAL).
+
+## Client Python de secours (Termux)
+
+`worker/prsocial_client.py` (stdlib uniquement) pour tester les endpoints sur le même téléphone :
+
+```bash
+export PRSOCIAL_API_KEY=prsa_...
+python3 worker/prsocial_client.py health
+python3 worker/prsocial_client.py services --instagram
+python3 worker/prsocial_client.py accounts-add @pseudo1 @pseudo2 --country MG
+python3 worker/prsocial_client.py get-order --service-id 41 --account pseudo1
+python3 -m unittest discover tests -v
+```
+
+## Démo visuelle
+
+`preview/index.html` : maquette navigable de l'interface (aucun appel réseau, données fictives), dans un cadre téléphone. Servir le dossier `preview/` avec n'importe quel serveur statique.
+
+## Sécurité
+
+- Clé API et `sessionid` chiffrés au repos (Keystore AES-GCM), jamais loggés, `allowBackup=false`.
+- **Aucun mot de passe Instagram** n'est demandé ni stocké.
+- Comptes secondaires uniquement : Instagram peut limiter/bannir un compte qui like/follow trop vite. L'auto-clic est expérimental et désactivé par défaut.
+- Ne signale (`/check`, `/report`) que des actions réellement faites par le compte assigné, garde le like/follow (sinon pas payé).
+
+## Structure
+
+```
+android/                     App Kotlin (minSdk 28, framework only)
+  app/src/main/java/com/prworker/ig/
+    MainActivity.kt          5 onglets type PR Worker Telegram
+    ExecutorActivity.kt      WebView Instagram par compte (+ auto-clic optionnel)
+    api/PrSocialApi.kt       Client officiel v1 (tous endpoints worker)
+    data/Store.kt            SQLite + Keystore (clé API, sessionid)
+    data/Models.kt           Modèles + normalisation des pseudos
+    worker/WorkerEngine.kt   Boucle worker (pacing, TTL 520s, batch/single, confirmation)
+worker/prsocial_client.py    Client Python de référence (Termux/tests)
+preview/index.html           Démo visuelle navigable
+docs/API_ET_PROJETS_EXISTANTS.md  Recherche API + projets existants
+.github/workflows/build-apk.yml   APK automatique sur GitHub
+tests/                       Tests unitaires du client Python
+```

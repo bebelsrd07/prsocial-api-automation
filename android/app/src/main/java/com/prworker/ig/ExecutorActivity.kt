@@ -1,0 +1,273 @@
+package com.prworker.ig
+
+import android.app.Activity
+import android.content.Intent
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.View
+import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
+import android.webkit.WebChromeClient
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Button
+import android.widget.ProgressBar
+import android.widget.TextView
+import com.prworker.ig.data.Store
+import com.prworker.ig.worker.WorkerEngine
+
+/**
+ * Executeur Instagram : ouvre la cible dans un WebView connecte au bon compte.
+ *
+ * - Si un sessionid est importe pour ce compte, les cookies sont remplaces avant chargement
+ *   (aucun mot de passe Instagram n'est jamais demande ni stocke).
+ * - Boutons manuels par defaut : l'utilisateur fait reellement le like/follow,
+ *   puis touche "J'ai fait l'action" -> l'app envoie /check ou /report.
+ * - Auto-clic experimental (desactive par defaut) : clique le coeur / Suivre quand la page
+ *   est chargee, apres un delai. Instagram peut detecter l'automatisation :
+ *   checkpoint, limite d'action, voire bannissement. Comptes secondaires uniquement.
+ */
+class ExecutorActivity : Activity() {
+
+    private lateinit var store: Store
+    private lateinit var webView: WebView
+    private lateinit var tvAccount: TextView
+    private lateinit var tvSub: TextView
+    private lateinit var tvTtl: TextView
+    private lateinit var progress: ProgressBar
+    private lateinit var autoHint: TextView
+
+    private var account: String = ""
+    private var orderId: Long = 0L
+    private var reward: Double = 0.0
+    private var action: String = ""
+    private var deadlineMs: Long = 0L
+    private var confirmOnly: Boolean = false
+    private var allowAuto: Boolean = false
+    private var finished = false
+
+    private val handler = Handler(Looper.getMainLooper())
+
+    private val countdownTick = object : Runnable {
+        override fun run() {
+            if (finished) return
+            if (deadlineMs > 0L && orderId > 0L) {
+                val left = deadlineMs - System.currentTimeMillis()
+                if (left <= 0L) {
+                    // TTL depasse : on libere proprement, PR.SOCIAL repondra order_not_taken si besoin.
+                    finishWith(WorkerEngine.RESULT_IGNORE, expired = true)
+                    return
+                }
+                val m = left / 60000L
+                val s = (left / 1000L) % 60L
+                tvTtl.text = "%d:%02d".format(m, s)
+                tvTtl.setTextColor(if (left < 120_000L) 0xFFE74C3C.toInt() else 0xFFF5B041.toInt())
+            } else {
+                tvTtl.text = "—"
+            }
+            handler.postDelayed(this, 300L)
+        }
+    }
+
+    inner class Bridge {
+        @JavascriptInterface
+        fun actionConfirmed() {
+            handler.post { if (!finished) finishWith(WorkerEngine.RESULT_DONE, fromAuto = true) }
+        }
+
+        @JavascriptInterface
+        fun log(msg: String) {
+            handler.post { tvSub.text = "Instagram : $msg" }
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_executor)
+        store = Store(this)
+
+        account = intent.getStringExtra("account").orEmpty()
+        orderId = intent.getLongExtra("order_id", 0L)
+        reward = intent.getDoubleExtra("reward", 0.0)
+        action = intent.getStringExtra("action").orEmpty()
+        deadlineMs = intent.getLongExtra("deadline_ms", 0L)
+        confirmOnly = intent.getBooleanExtra("confirm_only", false)
+        allowAuto = intent.getBooleanExtra("allow_auto", false)
+        val url = intent.getStringExtra("url").orEmpty().ifBlank { "https://www.instagram.com/" }
+
+        tvAccount = findViewById(R.id.tvAccount)
+        tvSub = findViewById(R.id.tvOrderSub)
+        tvTtl = findViewById(R.id.tvTtl)
+        progress = findViewById(R.id.webProgress)
+        autoHint = findViewById(R.id.autoHint)
+        webView = findViewById(R.id.webView)
+
+        tvAccount.text = "@$account"
+        tvSub.text = buildSub()
+        val btnDone = findViewById<Button>(R.id.btnDone)
+        btnDone.text = if (confirmOnly) "♥  J'ai liké ce post" else "♥  J'ai fait l'action"
+        if (store.autoClickOn && allowAuto) autoHint.visibility = View.VISIBLE
+
+        findViewById<Button>(R.id.btnBack).setOnClickListener { onBackPressed() }
+        btnDone.setOnClickListener { finishWith(WorkerEngine.RESULT_DONE) }
+        findViewById<Button>(R.id.btnIgnore).setOnClickListener { finishWith(WorkerEngine.RESULT_IGNORE) }
+        findViewById<Button>(R.id.btnCancel).setOnClickListener { finishWith(WorkerEngine.RESULT_CANCEL) }
+
+        configureWebView(url)
+        handler.post(countdownTick)
+    }
+
+    private fun buildSub(): String {
+        val money = String.format(java.util.Locale.US, "$%.4f", reward)
+        return if (confirmOnly) {
+            "Confirmation du compte · like le post puis reviens"
+        } else {
+            "Ordre #$orderId · $action · $money · fais l'action sur ce compte"
+        }
+    }
+
+    private fun configureWebView(startUrl: String) {
+        val settings = webView.settings
+        settings.javaScriptEnabled = true
+        settings.domStorageEnabled = true
+        settings.databaseEnabled = true
+        settings.loadWithOverviewMode = true
+        settings.useWideViewPort = true
+        settings.setSupportZoom(true)
+        settings.builtInZoomControls = true
+        settings.displayZoomControls = false
+        // UA mobile Android 9 : Instagram web fonctionne, pas besoin d'un UA desktop trompeur.
+        settings.userAgentString =
+            "Mozilla/5.0 (Linux; Android 9; Moto Z3 Play) AppleWebKit/537.36 " +
+                "(KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36"
+
+        val cm = CookieManager.getInstance()
+        cm.setAcceptCookie(true)
+        cm.setAcceptThirdPartyCookies(webView, true)
+        webView.addJavascriptInterface(Bridge(), "AndroidBridge")
+
+        webView.webChromeClient = object : WebChromeClient() {
+            override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                progress.progress = newProgress
+                progress.visibility = if (newProgress >= 100) View.GONE else View.VISIBLE
+            }
+        }
+        webView.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                progress.visibility = View.GONE
+                if (store.autoClickOn && allowAuto && !finished) {
+                    handler.postDelayed({ injectAutoClick() }, 2500L)
+                }
+            }
+        }
+        webView.setDownloadListener { _, _, _, _, _ -> }
+
+        val sessionId = store.getSessionPlain(account)
+        if (sessionId.isNotBlank() && startUrl.contains("instagram.com")) {
+            // Petit delai : on remplace les cookies du compte precedent par ce sessionid.
+            cm.removeAllCookies {
+                val dsUser = sessionId.substringBefore("%3A").substringBefore(":")
+                cm.setCookie("https://www.instagram.com", "sessionid=$sessionId; path=/; domain=.instagram.com")
+                if (dsUser.length in 5..20 && dsUser.all { it.isDigit() }) {
+                    cm.setCookie("https://www.instagram.com", "ds_user_id=$dsUser; path=/; domain=.instagram.com")
+                }
+                cm.flush()
+                webView.loadUrl(startUrl)
+            }
+        } else {
+            webView.loadUrl(startUrl)
+        }
+    }
+
+    private fun injectAutoClick() {
+        if (finished) return
+        val js = """
+            (function(){
+              function log(m){ try{ window.AndroidBridge.log(m); }catch(e){} }
+              var done=false;
+              function confirmLater(){
+                if(done) return; done=true;
+                setTimeout(function(){ try{ window.AndroidBridge.actionConfirmed(); }catch(e){} }, 1800);
+              }
+              try {
+                // LIKE : bouton coeur. Apres un like, l'aria-label devient Unlike / Je n'aime plus.
+                var unlikeSvg = document.querySelector('svg[aria-label="Unlike"], svg[aria-label="Unlike"], svg[aria-label*="Unlike"]');
+                if (unlikeSvg) { log('deja like'); confirmLater(); return 'already'; }
+                var likeSvg = document.querySelector('svg[aria-label="Like"]');
+                if (!likeSvg) {
+                  var all = document.querySelectorAll('svg[aria-label]');
+                  for (var i=0;i<all.length;i++){
+                    var lab = all[i].getAttribute('aria-label') || '';
+                    if (lab === 'Like' || lab === "J\u2019aime") { likeSvg = all[i]; break; }
+                  }
+                }
+                if (likeSvg) {
+                  var b1 = likeSvg.closest('button') || likeSvg.parentElement;
+                  if (b1) { b1.click(); log('coeur clique'); confirmLater(); return 'liked'; }
+                }
+                // FOLLOW : bouton avec le texte exact.
+                var btns = document.querySelectorAll('button');
+                for (var j=0;j<btns.length;j++){
+                  var t = (btns[j].innerText || '').trim();
+                  if (t === 'Follow' || t === 'Suivre' || t === 'Suivre' ) {
+                    btns[j].click(); log('suivre clique'); confirmLater(); return 'followed';
+                  }
+                }
+                log('bouton introuvable : fais-le a la main puis J\'ai fait l\'action');
+                return 'notfound';
+              } catch(e) { log('erreur auto : '+e); return 'error'; }
+            })();
+        """.trimIndent()
+        webView.evaluateJavascript(js) { result ->
+            tvSub.text = "Auto-clic : $result"
+        }
+    }
+
+    fun finishWith(result: String, expired: Boolean = false, fromAuto: Boolean = false) {
+        if (finished) return
+        finished = true
+        handler.removeCallbacks(countdownTick)
+        val data = Intent()
+        data.putExtra("result_action", result)
+        data.putExtra("order_id", orderId)
+        data.putExtra("account", account)
+        data.putExtra("confirm_only", confirmOnly)
+        data.putExtra("expired", expired)
+        data.putExtra("from_auto", fromAuto)
+        setResult(Activity.RESULT_OK, data)
+        finish()
+    }
+
+    override fun onBackPressed() {
+        if (finished) return
+        if (orderId <= 0L) {
+            finishWith(WorkerEngine.RESULT_IGNORE)
+            return
+        }
+        androidxDialogIgnoreOnly()
+    }
+
+    private fun androidxDialogIgnoreOnly() {
+        val builder = android.app.AlertDialog.Builder(this)
+        builder.setTitle("Libérer cet ordre ?")
+        builder.setMessage("Si tu reviens sans faire l'action, l'app envoie /ignore et le compte redevient libre. Tu peux aussi rester sur la page (environ 8 min avant expiration automatique).")
+        builder.setPositiveButton("Libérer (/ignore)") { _, _ -> finishWith(WorkerEngine.RESULT_IGNORE) }
+        builder.setNegativeButton("Rester") { d, _ -> d.dismiss() }
+        builder.show()
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacksAndMessages(null)
+        try {
+            webView.stopLoading()
+            webView.clearHistory()
+            (webView.parent as? android.view.ViewGroup)?.removeView(webView)
+            webView.destroy()
+        } catch (e: Exception) {
+            // deja detruit
+        }
+        super.onDestroy()
+    }
+}

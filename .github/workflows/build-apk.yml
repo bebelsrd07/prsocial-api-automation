@@ -12,12 +12,11 @@ on:
       - "android/**"
   workflow_dispatch:
 
-env:
-  ANDROID_HOME: ${{ runner.temp }}/android-sdk
-
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      ANDROID_HOME: ${{ runner.temp }}/android-sdk
     steps:
       - uses: actions/checkout@v4
 

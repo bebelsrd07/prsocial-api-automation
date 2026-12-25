@@ -1,9 +1,11 @@
 package com.prworker.ig
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
+import android.net.Uri
 import android.os.Looper
 import android.view.View
 import android.webkit.CookieManager
@@ -14,6 +16,9 @@ import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.ProgressBar
 import android.widget.TextView
+import com.prworker.ig.data.Store
+import com.prworker.ig.data.IgAccount
+import com.prworker.ig.data.UsernameNorm
 import com.prworker.ig.data.Store
 import com.prworker.ig.worker.WorkerEngine
 
@@ -46,6 +51,18 @@ class ExecutorActivity : Activity() {
     private var confirmOnly: Boolean = false
     private var allowAuto: Boolean = false
     private var finished = false
+    private var browseOnly: Boolean = false
+
+    // Comptes Instagram detectes dans les pages visitees (profil courant, navigation,
+    // selecteur de comptes Meta) : proposes au choix lors de la validation de session.
+    private val detectedAccounts = LinkedHashSet<String>()
+
+    private val reservedSegments = setOf(
+        "accounts", "explore", "direct", "reels", "reel", "p", "stories", "login",
+        "signup", "challenge", "invite", "legal", "about", "blog", "developer",
+        "terms", "privacy", "help", "tv", "notifications", "messages", "settings",
+        "switcher", "session", "auth", "watch", "music", "sound"
+    )
 
     private val handler = Handler(Looper.getMainLooper())
 
@@ -87,6 +104,16 @@ class ExecutorActivity : Activity() {
         }
 
         @JavascriptInterface
+        fun accountsDetected(csv: String) {
+            handler.post {
+                csv.split(",").forEach { raw ->
+                    val u = raw.trim().lowercase().removePrefix("@")
+                    if (u.isNotBlank() && u !in reservedSegments) detectedAccounts.add(u)
+                }
+            }
+        }
+
+        @JavascriptInterface
         fun log(msg: String) {
             handler.post { tvSub.text = "Instagram : $msg" }
         }
@@ -104,6 +131,7 @@ class ExecutorActivity : Activity() {
         deadlineMs = intent.getLongExtra("deadline_ms", 0L)
         confirmOnly = intent.getBooleanExtra("confirm_only", false)
         allowAuto = intent.getBooleanExtra("allow_auto", false)
+        browseOnly = intent.getBooleanExtra("browse_only", false)
         val url = intent.getStringExtra("url").orEmpty().ifBlank { "https://www.instagram.com/" }
 
         tvAccount = findViewById(R.id.tvAccount)
@@ -117,6 +145,7 @@ class ExecutorActivity : Activity() {
         tvSub.text = buildSub()
         val btnDone = findViewById<Button>(R.id.btnDone)
         btnDone.text = when {
+            browseOnly -> "✓  Choisir le compte et valider"
             action == "interfollow" -> "✓  J'ai suivi ce compte"
             confirmOnly -> "♥  J'ai liké ce post"
             else -> "♥  J'ai fait l'action"
@@ -124,7 +153,9 @@ class ExecutorActivity : Activity() {
         if (store.autoClickOn && allowAuto) autoHint.visibility = View.VISIBLE
 
         findViewById<Button>(R.id.btnBack).setOnClickListener { onBackPressed() }
-        btnDone.setOnClickListener { finishWith(WorkerEngine.RESULT_DONE) }
+        btnDone.setOnClickListener {
+            if (browseOnly) validateBrowseSession() else finishWith(WorkerEngine.RESULT_DONE)
+        }
         findViewById<Button>(R.id.btnIgnore).setOnClickListener { finishWith(WorkerEngine.RESULT_IGNORE) }
         findViewById<Button>(R.id.btnCancel).setOnClickListener { finishWith(WorkerEngine.RESULT_CANCEL) }
 
@@ -134,7 +165,9 @@ class ExecutorActivity : Activity() {
 
     private fun buildSub(): String {
         val money = String.format(java.util.Locale.US, "$%.4f", reward)
-        return if (action == "interfollow") {
+        return if (browseOnly) {
+            "Reconnexion @$account : connecte-toi a Instagram, choisis le BON compte (un compte Meta peut contenir plusieurs comptes IG), puis touche Choisir le compte et valider"
+        } else if (action == "interfollow") {
             "Inter-follow interne : @${account} suit ce profil (hors PR.SOCIAL, rien a reporter)"
         } else if (confirmOnly) {
             "Confirmation du compte · like le post puis reviens"
@@ -173,6 +206,8 @@ class ExecutorActivity : Activity() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 progress.visibility = View.GONE
+                addUrlCandidate(url)
+                detectAccountsPage(view)
                 detectBlockedPage(view)
                 if (store.autoClickOn && allowAuto && !finished) {
                     handler.postDelayed({ injectAutoClick() }, 2500L)
@@ -201,6 +236,9 @@ class ExecutorActivity : Activity() {
     /** Detection checkpoint / limite Instagram / session expiree a partir du texte visible. */
     private fun detectBlockedPage(view: WebView?) {
         if (view == null || finished) return
+        // Mode reconnexion : la page de login / de challenge est volontairement ouverte
+        // pour que l'utilisateur se connecte. Ne jamais fermer l'ecran automatiquement.
+        if (browseOnly) return
         val js = """
             (function(){
               try {
@@ -261,6 +299,134 @@ class ExecutorActivity : Activity() {
         }
     }
 
+    private fun addUrlCandidate(url: String?) {
+        if (url.isNullOrBlank()) return
+        try {
+            val first = Uri.parse(url).pathSegments.firstOrNull()
+                ?.lowercase()?.removePrefix("@").orEmpty()
+            if (first.matches(Regex("[a-z0-9._]{2,30}")) && first !in reservedSegments) {
+                detectedAccounts.add(first)
+            }
+        } catch (e: Exception) { }
+    }
+
+    /**
+     * Cherche les pseudos Instagram visibles dans la page :
+     * URL de profil courante, og:title "( @pseudo )", et liens de navigation
+     * (barre latérale / bas de page = profil du compte connecte).
+     * Retourne les candidats en CSV via le bridge et en valeur de retour.
+     */
+    private fun scrapeAccountsScript(): String = """
+        (function(){
+          var reserved = {'accounts':1,'explore':1,'direct':1,'reels':1,'reel':1,'p':1,'stories':1,'login':1,'signup':1,'challenge':1,'invite':1,'legal':1,'about':1,'blog':1,'developer':1,'terms':1,'privacy':1,'help':1,'tv':1,'notifications':1,'messages':1,'settings':1,'switcher':1,'auth':1};
+          var out = [];
+          function valid(u){ return u && /^[a-z0-9._]{2,30}$/.test(u) && !reserved[u]; }
+          function add(u){ if(!u) return; u = String(u).toLowerCase().replace(/^@/,''); if(valid(u) && out.indexOf(u) < 0) out.push(u); }
+          function fromHref(h){ try { var parts = new URL(h, location.href).pathname.split('/').filter(Boolean); if (parts.length >= 1) add(parts[0]); } catch(e){} }
+          var seg = location.pathname.split('/').filter(Boolean);
+          if (seg.length >= 1) add(seg[0]);
+          try {
+            var m = document.querySelector('meta[property="og:title"]');
+            if (m) { var tx = m.getAttribute('content') || ''; var mm = tx.match(/\(@([a-z0-9._]+)\)/i); if (mm) add(mm[1]); }
+          } catch(e){}
+          try {
+            var links = document.querySelectorAll('header a[href], nav a[href], [role="navigation"] a[href]');
+            for (var i = 0; i < links.length; i++) fromHref(links[i].href);
+          } catch(e){}
+          try { window.AndroidBridge.accountsDetected(out.join(',')); } catch(e){}
+          return out.join(',');
+        })();
+    """.trimIndent()
+
+    private fun detectAccountsPage(view: WebView?) {
+        if (view == null || finished) return
+        try {
+            view.evaluateJavascript(scrapeAccountsScript()) { result ->
+                val cleaned = result?.trim()?.trim('"').orEmpty()
+                cleaned.split(",").forEach { raw ->
+                    val u = raw.trim().lowercase().removePrefix("@")
+                    if (u.isNotBlank() && u !in reservedSegments) detectedAccounts.add(u)
+                }
+            }
+        } catch (e: Exception) { }
+    }
+
+    /** Mode reconnexion : scrape une derniere fois puis laisse choisir le compte a valider. */
+    private fun validateBrowseSession() {
+        if (finished) return
+        try {
+            webView.evaluateJavascript(scrapeAccountsScript()) { result ->
+                val cleaned = result?.trim()?.trim('"').orEmpty()
+                cleaned.split(",").forEach { raw ->
+                    val u = raw.trim().lowercase().removePrefix("@")
+                    if (u.isNotBlank() && u !in reservedSegments) detectedAccounts.add(u)
+                }
+                if (!finished) showAccountSelectionDialog()
+            }
+        } catch (e: Exception) {
+            showAccountSelectionDialog()
+        }
+    }
+
+    private fun showAccountSelectionDialog() {
+        if (finished || isFinishing) return
+        val candidates = ArrayList<String>()
+        for (u in detectedAccounts) {
+            if (u.isNotBlank() && u !in candidates) candidates.add(u)
+        }
+        val requested = account.lowercase()
+        if (requested.isNotBlank() && requested !in candidates) candidates.add(requested)
+        if (candidates.isEmpty()) candidates.add(requested)
+        var selectedIdx = candidates.indexOf(requested)
+        if (selectedIdx < 0) selectedIdx = 0
+        val items = candidates.map { u ->
+            if (u.equals(requested, ignoreCase = true)) "@$u (compte demande)" else "@$u"
+        }.toTypedArray()
+        val builder = AlertDialog.Builder(this)
+        builder.setTitle("Valider le compte Instagram")
+        builder.setMessage(
+            "Un compte Meta peut contenir plusieurs comptes Instagram. Choisis CELUI auquel appartient cette session, puis Valider : la session sera enregistree pour ce compte uniquement.\n\n" +
+                "Si le bon compte n'est pas dans la liste, connecte-toi avec ce compte dans la page (selecteur Meta), reviens ici et continue."
+        )
+        builder.setSingleChoiceItems(items, selectedIdx) { _, which -> selectedIdx = which }
+        builder.setPositiveButton("Valider") { _, _ ->
+            validateChosenAccount(candidates[selectedIdx])
+        }
+        builder.setNegativeButton("Pas encore") { d, _ -> d.dismiss() }
+        builder.show()
+    }
+
+    private fun validateChosenAccount(chosenRaw: String) {
+        if (finished) return
+        val chosen = chosenRaw.trim().lowercase().removePrefix("@")
+        val cookie = try {
+            CookieManager.getInstance().getCookie("https://www.instagram.com") ?: ""
+        } catch (e: Exception) {
+            ""
+        }
+        val sid = UsernameNorm.extractSessionId(cookie)
+        if (sid.isBlank()) {
+            val b = AlertDialog.Builder(this)
+            b.setTitle("Session introuvable")
+            b.setMessage(
+                "Aucune session Instagram active n'a ete detectee dans le navigateur. Termine d'abord la connexion dans la page (avec le bon compte Meta), puis touche a nouveau Choisir le compte et valider.\n\n" +
+                    "Si tu as deja importe un sessionid pour @$chosen, tu peux simplement quitter cette page."
+            )
+            b.setPositiveButton("Compris") { d, _ -> d.dismiss() }
+            b.setNeutralButton("Quitter sans valider") { _, _ -> finishWith(WorkerEngine.RESULT_IGNORE) }
+            b.show()
+            return
+        }
+        try {
+            if (store.getAccount(chosen) == null) store.upsertAccount(IgAccount(chosen))
+            store.setSession(chosen, sid)
+            store.clearHealth(chosen)
+            store.setWaitUntil(chosen, 0L)
+        } catch (e: Exception) { }
+        account = chosen
+        finishWith(WorkerEngine.RESULT_DONE)
+    }
+
     fun finishWith(result: String, expired: Boolean = false, fromAuto: Boolean = false) {
         if (finished) return
         finished = true
@@ -272,6 +438,8 @@ class ExecutorActivity : Activity() {
         data.putExtra("confirm_only", confirmOnly)
         data.putExtra("browse_only", intent.getBooleanExtra("browse_only", false))
         data.putExtra("local_confirm", intent.getBooleanExtra("local_confirm", false))
+        data.putExtra("detected_account", account)
+        data.putExtra("detected_accounts", detectedAccounts.joinToString(","))
         data.putExtra("expired", expired)
         data.putExtra("from_auto", fromAuto)
         setResult(Activity.RESULT_OK, data)

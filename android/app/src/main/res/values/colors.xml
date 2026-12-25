@@ -10,4 +10,8 @@
     <color name="money_green">#2ECC71</color>
     <color name="amber">#F5B041</color>
     <color name="pr_blue">#1565C0</color>
+    <color name="text_muted">#94A3B8</color>
+    <color name="nav_selected_bg">#DBEAFE</color>
+    <color name="btn_dark_bg">#E9EEF6</color>
+    <color name="btn_dark_stroke">#C9D4E6</color>
 </resources>

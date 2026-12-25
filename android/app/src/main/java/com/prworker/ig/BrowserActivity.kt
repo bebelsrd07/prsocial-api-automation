@@ -1,13 +1,17 @@
 package com.prworker.ig
 
 import android.app.Activity
+import android.content.Context
+import android.content.res.Configuration
 import android.os.Bundle
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
+import android.widget.EditText
 import android.widget.ProgressBar
 import android.widget.TextView
+import android.view.inputmethod.EditorInfo
 
 /**
  * Petit navigateur PR.SOCIAL integre (compte, solde, retraits, cle API).
@@ -20,18 +24,70 @@ class BrowserActivity : Activity() {
     private lateinit var webView: WebView
     private lateinit var progress: ProgressBar
     private lateinit var titleTv: TextView
+    private lateinit var urlEt: EditText
+
+    override fun attachBaseContext(newBase: Context) {
+        // Meme regle de theme que l'ecran principal (clair/sombre/systeme).
+        try {
+            val mode = newBase.getSharedPreferences("prworkerig", Context.MODE_PRIVATE)
+                .getString("theme_mode", "system") ?: "system"
+            val night = when (mode) {
+                "dark" -> Configuration.UI_MODE_NIGHT_YES
+                "light" -> Configuration.UI_MODE_NIGHT_NO
+                else -> -1
+            }
+            if (night > 0) {
+                val config = Configuration(newBase.resources.configuration)
+                config.uiMode = (config.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or night
+                super.attachBaseContext(newBase.createConfigurationContext(config))
+                return
+            }
+        } catch (e: Exception) { }
+        super.attachBaseContext(newBase)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_browser)
 
-        val url = intent.getStringExtra("url")?.ifBlank { null } ?: "https://pr.social/"
+        val savedUrl = try {
+            getSharedPreferences("prworkerig", Context.MODE_PRIVATE)
+                .getString("browser_url", "https://pr.social/")
+        } catch (e: Exception) {
+            null
+        }
+        val url = intent.getStringExtra("url")?.ifBlank { null } ?: savedUrl?.ifBlank { null } ?: "https://pr.social/"
         val title = intent.getStringExtra("title")?.ifBlank { null } ?: "PR.SOCIAL"
 
         titleTv = findViewById(R.id.browserTitle)
         titleTv.text = title
         progress = findViewById(R.id.browserProgress)
         webView = findViewById(R.id.browserWeb)
+
+        urlEt = findViewById(R.id.browserUrlEt)
+        urlEt.setText(url)
+        fun loadEdited() {
+            val raw = urlEt.text?.toString()?.trim().orEmpty()
+            val normalized = when {
+                raw.isBlank() -> "https://pr.social/"
+                raw.startsWith("http://") || raw.startsWith("https://") -> raw
+                else -> "https://$raw"
+            }
+            // Le lien tape ici devient le lien d'entree par defaut (parrainage possible).
+            try {
+                getSharedPreferences("prworkerig", Context.MODE_PRIVATE)
+                    .edit().putString("browser_url", normalized).apply()
+            } catch (e: Exception) { }
+            urlEt.setText(normalized)
+            webView.loadUrl(normalized)
+        }
+        findViewById<Button>(R.id.btnBrowserGo).setOnClickListener { loadEdited() }
+        urlEt.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_GO) {
+                loadEdited()
+                true
+            } else false
+        }
 
         findViewById<Button>(R.id.btnBrowserClose).setOnClickListener { finish() }
         findViewById<Button>(R.id.btnBrowserReload).setOnClickListener { webView.reload() }
@@ -62,6 +118,11 @@ class BrowserActivity : Activity() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 progress.visibility = android.view.View.GONE
+                try {
+                    if (::urlEt.isInitialized && !urlEt.hasFocus() && !url.isNullOrBlank()) {
+                        urlEt.setText(url)
+                    }
+                } catch (e: Exception) { }
             }
         }
         webView.loadUrl(url)

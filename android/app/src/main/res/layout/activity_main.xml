@@ -10,7 +10,7 @@
         android:id="@+id/appHeader"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="#FFFFFF"
+        android:background="@color/card"
         android:orientation="vertical"
         android:paddingStart="16dp"
         android:paddingEnd="16dp"
@@ -44,7 +44,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="PR Worker"
-                    android:textColor="#111827"
+                    android:textColor="@color/text_primary"
                     android:textSize="20sp"
                     android:textStyle="bold" />
 
@@ -52,7 +52,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="Connecté à PR.SOCIAL · Instagram"
-                    android:textColor="#64748B"
+                    android:textColor="@color/text_secondary"
                     android:textSize="13sp" />
             </LinearLayout>
 
@@ -61,7 +61,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="● API"
-                android:textColor="#64748B"
+                android:textColor="@color/text_secondary"
                 android:textSize="12sp" />
 
         </LinearLayout>
@@ -173,7 +173,7 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="#FFFFFF"
+        android:background="@color/card"
         android:orientation="horizontal"
         android:paddingTop="6dp"
         android:paddingBottom="8dp">
@@ -187,7 +187,7 @@
             android:layout_weight="1"
             android:background="@drawable/bg_nav"
             android:text="⚡&#10;Travail"
-            android:textColor="#94A3B8"
+            android:textColor="@color/text_secondary"
             android:textSize="12sp" />
 
         <Button
@@ -199,7 +199,7 @@
             android:layout_weight="1"
             android:background="@drawable/bg_nav"
             android:text="👥&#10;Comptes"
-            android:textColor="#94A3B8"
+            android:textColor="@color/text_secondary"
             android:textSize="12sp" />
 
         <Button
@@ -211,7 +211,7 @@
             android:layout_weight="1"
             android:background="@drawable/bg_nav"
             android:text="▤&#10;Journal"
-            android:textColor="#94A3B8"
+            android:textColor="@color/text_secondary"
             android:textSize="12sp" />
 
         <Button
@@ -223,7 +223,7 @@
             android:layout_weight="1"
             android:background="@drawable/bg_nav"
             android:text="⚙&#10;Plus"
-            android:textColor="#94A3B8"
+            android:textColor="@color/text_secondary"
             android:textSize="12sp" />
 
     </LinearLayout>

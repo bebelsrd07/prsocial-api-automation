@@ -2,8 +2,14 @@ package com.prworker.ig
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
@@ -23,6 +29,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
+import android.widget.Toast
 import com.prworker.ig.api.ApiException
 import com.prworker.ig.api.PrSocialApi
 import com.prworker.ig.api.friendly
@@ -34,10 +41,14 @@ import com.prworker.ig.data.WorkOrder
 import com.prworker.ig.data.formatCountdown
 import com.prworker.ig.data.formatUsd
 import com.prworker.ig.worker.WorkerEngine
+import com.prworker.ig.worker.BubbleService
 import com.prworker.ig.worker.WorkerService
 import org.json.JSONArray
 import org.json.JSONObject
+import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.Executors
 
 /**
@@ -49,6 +60,8 @@ class MainActivity : Activity(), WorkerEngine.Callback {
 
     companion object {
         private const val REQ_EXECUTOR = 77
+        private const val REQ_OVERLAY = 9102
+        private const val REQ_EXPORT_DOC = 9103
         private const val PAGE_SIZE = 50
     }
 
@@ -90,11 +103,45 @@ class MainActivity : Activity(), WorkerEngine.Callback {
     private lateinit var accountsSearchEt: EditText
     @Volatile private var activityResumed = false
     private var sortMode = 0 // 0 nom, 1 recents, 2 prets d'abord
+    private var pendingExportText: String? = null
 
-    private fun col(hex: String): Int = Color.parseColor(hex)
+    private fun col(hex: String): Int {
+        // Couleurs semantiques : resolues via les ressources pour suivre le mode clair/sombre.
+        // Les couleurs d'accent (statuts, degardes Instagram...) restent telles quelles.
+        return when (hex.uppercase()) {
+            "#111827", "#334155" -> resources.getColor(R.color.text_primary, theme)
+            "#475569", "#64748B" -> resources.getColor(R.color.text_secondary, theme)
+            "#94A3B8" -> resources.getColor(R.color.text_muted, theme)
+            "#1565C0" -> resources.getColor(R.color.pr_blue, theme)
+            "#EFF3F8" -> resources.getColor(R.color.bg, theme)
+            "#E2E8F0" -> resources.getColor(R.color.card_stroke, theme)
+            else -> Color.parseColor(hex)
+        }
+    }
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density + 0.5f).toInt()
 
     // ------------------------------------------------------------ cycle de vie
+
+    override fun attachBaseContext(newBase: Context) {
+        // Mode clair/sombre manuel : on force l'uiMode avant l'application du theme
+        // pour que les valeurs "night" (palette sombre douce) s'appliquent proprement.
+        try {
+            val mode = newBase.getSharedPreferences("prworkerig", Context.MODE_PRIVATE)
+                .getString("theme_mode", "system") ?: "system"
+            val night = when (mode) {
+                "dark" -> Configuration.UI_MODE_NIGHT_YES
+                "light" -> Configuration.UI_MODE_NIGHT_NO
+                else -> -1
+            }
+            if (night > 0) {
+                val config = Configuration(newBase.resources.configuration)
+                config.uiMode = (config.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or night
+                super.attachBaseContext(newBase.createConfigurationContext(config))
+                return
+            }
+        } catch (e: Exception) { }
+        super.attachBaseContext(newBase)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -129,6 +176,9 @@ class MainActivity : Activity(), WorkerEngine.Callback {
 
         buildAccountsTop()
         buildSettingsOnce()
+        try {
+            findViewById<LinearLayout>(R.id.contentSettings)?.let { attachHelp(it) }
+        } catch (e: Exception) { }
         selectTab("home")
         if (store.getToken().isNotBlank()) refreshServices()
     }
@@ -157,6 +207,30 @@ class MainActivity : Activity(), WorkerEngine.Callback {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_OVERLAY) {
+            if (Settings.canDrawOverlays(this) && store.bubbleEnabled) {
+                startBubble()
+            } else if (!Settings.canDrawOverlays(this)) {
+                store.bubbleEnabled = false
+                showMessage("Bulle flottante", "Autorisation « affichage par-dessus d'autres applications » non accordée : la bulle ne peut pas s'afficher.\n\nSi tu changes d'avis : active l'autorisation dans les réglages Android, puis rallume l'interrupteur « Bulle flottante » dans Plus > Apparence.")
+            }
+            return
+        }
+        if (requestCode == REQ_EXPORT_DOC) {
+            val uri = data?.data
+            if (resultCode == Activity.RESULT_OK && uri != null) {
+                val text = pendingExportText.orEmpty()
+                try {
+                    contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray(Charsets.UTF_8)) }
+                    Toast.makeText(this, "Journal exporté (" + text.length + " caractères). Envoie-moi ce fichier en cas de bug.", Toast.LENGTH_LONG).show()
+                    engine.log("Journal exporte en fichier .txt")
+                } catch (e: Exception) {
+                    showMessage("Export du journal", "Écriture du fichier impossible : ${e.message}")
+                }
+            }
+            pendingExportText = null
+            return
+        }
         if (requestCode != REQ_EXECUTOR || resultCode != Activity.RESULT_OK || data == null) return
         val action = data.getStringExtra("result_action") ?: WorkerEngine.RESULT_IGNORE
         val confirmOnly = data.getBooleanExtra("confirm_only", false)
@@ -170,9 +244,10 @@ class MainActivity : Activity(), WorkerEngine.Callback {
             engine.log("@$account : like de confirmation fait, l'API verifiera (checking, ~60s)")
         } else if (data.getBooleanExtra("browse_only", false) && action == WorkerEngine.RESULT_DONE && account.isNotBlank()) {
             // Ouverture manuelle depuis le menu compte : l'utilisateur a pu se reconnecter dans Instagram.
+            val detected = data.getStringExtra("detected_account").orEmpty().ifBlank { account }
             store.clearHealth(account)
             store.setWaitUntil(account, 0L)
-            engine.log("@$account : reconnexion manuelle confirmee, etat efface")
+            engine.log("@$account : reconnexion manuelle confirmee (compte Instagram valide : @$detected), etat efface")
         }
         renderAllLight()
     }
@@ -432,6 +507,317 @@ class MainActivity : Activity(), WorkerEngine.Callback {
         b.setMessage(msg)
         b.setPositiveButton("OK") { d, _ -> d.dismiss() }
         b.show()
+    }
+
+    // ------------------------------------------------------------ aides "?" sur les parametres
+    // Chaque texte de label (interrupteur/titre) ou de hint (champ) present dans
+    // cette carte recoit un petit "?" qui ouvre une explication simple, fermable.
+
+    private val helpTexts: Map<String, Pair<String, String>> = mapOf(
+        "Clé API PR.SOCIAL" to ("Clé API PR.SOCIAL" to """C'est le code secret qui prouve à PR.SOCIAL que c'est bien ton compte worker.
+
+Où le trouver : ouvre le navigateur intégré (Plus > Paiements & compte PR.SOCIAL), connecte-toi à PR.SOCIAL puis va sur la page de la clé API. Copie la clé complète (elle commence par prsa_) et colle-la ici, puis Enregistrer.
+
+Ne la partage jamais et ne la colle sur aucun autre site : celui qui possède la clé peut utiliser tes comptes. Elle est chiffrée sur le téléphone. Si tu la régénères sur le site, colle la nouvelle ici."""),
+        "prsa_xxxxxxxxxxxxxxxx" to ("Clé API PR.SOCIAL" to """Colle ici ta clé complète commençant par prsa_, obtenue sur pr.social (page clé API, via le navigateur intégré ci-dessous).
+
+Ensuite touche « Enregistrer la clé ». Elle reste chiffrée sur cet appareil uniquement."""),
+        "Worker" to ("Worker" to """Ici, tu choisis quels types d'ordres l'app accepte.
+
+Likes / Follows : coupe un type entier si tu veux par exemple ne faire que des likes.
+
+Mode batch : l'app prend plusieurs ordres d'un coup puis les rapporte ensemble. Plus rapide, mais chaque ordre expire en 10 minutes : en semi-auto (tu cliques toi-même), garde de petits nombres.
+
+Auto-clic : l'app clique le cœur ou Suivre toute seule. Pratique, mais Instagram peut le détecter : comptes secondaires uniquement."""),
+        "Likes Instagram" to ("Likes Instagram" to """Si activé, le worker peut prendre des ordres « like ».
+
+PR.SOCIAL ne paie que si Instagram voit vraiment le like. Désactive si tu veux uniquement des follows (ou l'inverse). Cela ne change pas les pauses de protection."""),
+        "Follows Instagram" to ("Follows Instagram" to """Si activé, le worker peut prendre des ordres « follow ».
+
+Un follow est plus risqué qu'un like pour Instagram, surtout sur les comptes récents. Pour les comptes fragiles, laisse-le désactivé et active-le seulement par phases (Plus > Phases horaires) ou sur les comptes confirmés et aguerris."""),
+        "Mode batch (/getOrders + /report)" to ("Mode batch" to """Deux façons de prendre des ordres :
+
+• Mode simple (par défaut) : un ordre à la fois. Tu fais l'action dans Instagram, l'app vérifie, puis elle prend le suivant. Idéal en semi-auto.
+
+• Mode batch : l'app prend N ordres d'un coup, tu les fais les uns après les autres, puis tout est rapporté ensemble à PR.SOCIAL.
+
+Attention : en batch, chaque ordre expire après 600 secondes (10 minutes). Si tu es lent, ils retombent sans payer. Garde 3 à 5 en semi-auto."""),
+        "Batch : ordres par appel (1-200, 5 conseillés en semi-auto)" to ("Nombre d'ordres en batch" to """Combien d'ordres l'app prend à chaque appel en mode batch.
+
+Petit (3 à 5) si tu cliques toi-même : tu dois tous les terminer en 10 minutes. Plus grand seulement si tu es rapide, ou en mode sans écran.
+
+Valeur conseillée : 5."""),
+        "Auto-clic expérimental dans Instagram" to ("Auto-clic expérimental" to """L'app clique toute seule le cœur (like) ou le bouton Suivre dès que la page Instagram est chargée.
+
+⚠️ Instagram peut détecter ce comportement : checkpoint (« confirmez votre identité »), limitation d'actions, voire bannissement du compte. À n'utiliser que sur des comptes secondaires, jamais ton compte principal.
+
+Désactivé par défaut : en semi-auto, tu cliques toi-même — c'est le plus sûr."""),
+        "Rythme (protection des comptes)" to ("Rythme — protection des comptes" to """C'est le cœur de l'anti-ban. Instagram et PR.SOCIAL limitent chaque compte par heure et par jour : les dépasser provoque erreurs, pauses forcées et checkpoints.
+
+Règle d'or : rester toujours SOUS les limites officielles (l'onglet Comptes > Synchroniser montre tes compteurs), ajouter des pauses aléatoires, et ne jamais insister quand l'app affiche « limite atteinte »."""),
+        "Pause mini entre actions (secondes, défaut API 15)" to ("Pause minimum entre actions" to """Pause minimum entre deux actions du même compte, en secondes.
+
+L'API PR.SOCIAL impose déjà 15 s par compte : l'app ne descendra jamais en dessous pour les ordres officiels, même avec 0 ici. Augmente (30 à 60 s) pour les comptes fragiles ou récents : plus lent, mais beaucoup plus sûr."""),
+        "Aléa ajouté en secondes (0-300)" to ("Aléa ajouté" to """Temps aléatoire ajouté en plus de la pause minimum, entre 0 et la valeur choisie.
+
+Exemple : pause mini 15 s + aléa 10 s = une pause entre 15 et 25 s, jamais exactement pareille. Un rythme parfaitement régulier ressemble à un robot ; l'aléa aide à rester discret.
+
+10 à 20 s est un bon réglage pour la plupart des comptes."""),
+        "Plafond perso / compte / jour (0 = suivre /accounts/limits)" to ("Plafond personnel par jour" to """Ton plafond personnel : nombre maximum d'actions par compte et par jour dans cette app.
+
+0 = suivre uniquement les limites officielles PR.SOCIAL. Mets un petit nombre (ex. 20-30) pour les comptes récents ou fragiles : l'app s'arrêtera avant la limite officielle.
+
+Ce plafond s'ajoute aux limites heure/jour de l'API : l'app prendra toujours le plus strict des deux."""),
+        "Dormir la nuit (état Sleeping)" to ("Dormir la nuit" to """Si activé, le worker se met en pause pendant la nuit (heures ci-dessous) et reprend le matin.
+
+Utile pour : laisser reposer les comptes, ne pas risquer de prendre des ordres pendant que tu dors (en semi-auto, il faut ton écran pour cliquer), et garder un rythme jour/nuit humain.
+
+Pendant le sommeil, aucun ordre n'est pris : rien n'expire."""),
+        "Heure de début de sommeil (0-23)" to ("Heure de début de sommeil" to """Heure à partir de laquelle le worker dort (0 à 23). Exemple : 23 = arrêt à 23 h.
+
+Avec l'heure de réveil, elle définit la plage de repos. Si les phases horaires sont activées, une heure hors phase reste aussi une pause."""),
+        "Heure de réveil (0-23)" to ("Heure de réveil" to """Heure à laquelle le worker se réveille et reprend les ordres (0 à 23). Exemple : 7 = reprise à 7 h du matin.
+
+Si tu fais les actions toi-même, mets un réveil un peu après ton propre réveil, pour être présent quand les premiers ordres arrivent."""),
+        "Repos anti-ban tous les N accomplissements (0 = off)" to ("Repos anti-ban programmé" to """Tous les N accomplissements, tous les comptes se reposent pendant la durée réglée ci-dessous.
+
+Exemple : N = 10 → après 10 actions réussies, pause, puis reprise automatique.
+
+C'est une sécurité en plus des limites officielles : les longs blocs de travail sans aucun repos sont un motif classique de détection. Mets 0 pour désactiver."""),
+        "Durée du repos anti-ban (minutes)" to ("Durée du repos anti-ban" to """Durée du repos programmé, en minutes. Exemple : 15 = un quart d'heure de pause toutes les N actions.
+
+Pendant ce repos, le worker ne prend pas d'ordre : rien n'expire, tout reprend proprement ensuite."""),
+        "Pause après checkpoint Instagram (heures)" to ("Pause après checkpoint" to """Si Instagram affiche un checkpoint (« confirmez votre identité », action bloquée...) ou si PR.SOCIAL signale un compte en échec, le compte est mis en pause pour ce nombre d'heures.
+
+Forcer avant la fin = risque de bannissement. Mieux vaut attendre, ou reconnecter le compte à la main (Comptes > ⋮ > Reconnecter) puis reprendre doucement.
+
+24 h par défaut est un bon compromis."""),
+        "Paiements & compte PR.SOCIAL" to ("Paiements & compte PR.SOCIAL" to """L'API du worker ne donne ni le solde ni les retraits : tout cela se fait sur le site, dans le navigateur intégré à l'app.
+
+Les deux boutons ouvrent : Compte (connexion et profil) et Paiement / clé API (retraits et ta clé prsa_...).
+
+Tu peux aussi coller TON lien personnalisé (lien de parrainage pour inviter quelqu'un à créer un compte, page précise...) dans le champ prévu : le navigateur l'ouvrira directement. Le parrainage se fait sur le site : grâce à ton lien, la nouvelle inscription te sera attribuée comme parrain selon les règles PR.SOCIAL."""),
+        "Colle ici ton lien PR.SOCIAL (parrainage, inscription, paiement...)" to ("Lien du navigateur PR.SOCIAL" to """Colle ici le lien que le navigateur intégré doit ouvrir.
+
+• Lien de parrainage : colle ton lien d'invitation complet pour que la personne crée son nouveau compte PR.SOCIAL avec ton code de parrainage.
+• Page précise : par exemple https://pr.social/worker/key pour la clé API.
+
+Le lien doit commencer par http(s)://pr.social/... Bouton « Ouvrir avec ce lien » pour l'essayer, « Lien par défaut » pour revenir à https://pr.social/.
+
+Ce lien ne change rien à la clé API utilisée par le worker."""),
+        "Anti-ban, arrière-plan & écran éteint" to ("Anti-ban, arrière-plan & écran éteint" to """Pourquoi l'app peut continuer écran éteint : le worker tourne dans un service Android toujours actif, avec une notification permanente. Il continue les pauses, les timers et la prise d'ordres même téléphone verrouillé.
+
+En semi-auto, cliquer dans Instagram demande l'écran : une notification « Ordre prêt » te prévient. Le mode sans écran (headless, ci-dessous) vise le 100 % automatique mais reste expérimental.
+
+Bouton Batterie : autorise l'app à travailler en arrière-plan sans limite. Sans ça, Android peut tuer le worker pour économiser la batterie."""),
+        "Exécution sans écran (headless expérimental)" to ("Exécution sans écran (headless)" to """Mode expérimental : Instagram est ouvert dans un WebView caché du service, l'app clique toute seule, écran éteint.
+
+⚠️ Instagram peut détecter ce mode : checkpoint, page qui ne se charge pas, action non vue (donc non payée). Dans ce cas, l'app libère l'ordre au lieu de le rapporter à tort.
+
+Désactivé par défaut. Le mode écran semi-auto reste le plus fiable : tu vois tout et tu cliques toi-même. Comptes secondaires uniquement en headless."""),
+        "Redémarrer le travail après reboot du téléphone" to ("Redémarrage après reboot" to """Si activé et si ta clé API est enregistrée, le worker redémarre tout seul après un redémarrage du téléphone.
+
+Pratique si le téléphone s'éteint ou redémarre : pas besoin de rouvrir l'app.
+
+Rappel : les sessions Instagram peuvent expirer après un reboot. Reconnecte les comptes concernés via Comptes > ⋮ > Reconnecter si besoin."""),
+        "Phases horaires automatiques" to ("Phases horaires automatiques" to """Programme AUTOMATIQUEMENT quelles actions sont autorisées selon l'heure.
+
+Exemple de logique humaine : le matin que des likes, l'après-midi likes et follows, la nuit rien du tout. Hors phase, le worker attend sans prendre d'ordre : rien n'expire.
+
+Format : une ligne par phase « HH:MM-HH:MM actions », actions séparées par une virgule (like et/ou follow). Les boutons presets remplissent le champ : ajuste puis Enregistrer.
+
+Attention : si les phases sont activées mais qu'aucune ligne ne couvre l'heure actuelle, le worker ne prendra rien. Le réglage « Dormir la nuit » peut aussi tout mettre en pause.
+
+Les timers par compte (Comptes > ⋮ > Timers) restent prioritaires pour chaque compte."""),
+        "Activer les phases horaires" to ("Activer les phases horaires" to """Interrupteur général des phases.
+
+Activé : seules les actions écrites dans la phase de l'heure actuelle sont prises.
+
+Désactivé : toutes les actions autorisées par les interrupteurs Likes/Follows sont prises toute la journée (hors sommeil de nuit).
+
+Commence désactivé, puis active quand ton programme est prêt."""),
+        "07:00-12:00 like\n12:00-23:00 like,follow" to ("Programme des phases" to """Écris une phase par ligne, exactement comme ceci :
+
+07:00-12:00 like
+12:00-23:00 like,follow
+
+• Heure de début, un tiret, heure de fin, un espace, puis les actions séparées par des virgules : like et/ou follow.
+• Heures au format 24 h avec deux chiffres (07:00, pas 7h).
+• Ligne mal écrite ou vide = ignorée.
+
+Pour tourner 24 h sur 24 : 00:00-23:59 like,follow"""),
+        "Inter-follow entre tes comptes" to ("Inter-follow entre tes comptes" to """Outil 100 % interne, hors PR.SOCIAL : TES comptes suivent TON compte cible.
+
+Rien n'est envoyé ni rapporté à PR.SOCIAL, aucun paiement : ce sont de vrais follows entre tes propres comptes.
+
+Sécurité intégrée : un compte à la fois, pause obligatoire entre chaque follow (plus un aléa), plafond par compte et par jour, arrêt immédiat si Instagram affiche un checkpoint.
+
+Commence petit (3 à 5 comptes sources, pauses longues) : des centaines de follows vers un seul profil d'un coup, c'est le profil de spam classique — Instagram peut limiter tous les comptes."""),
+        "Pseudo du compte cible (le tien)" to ("Compte cible de l'inter-follow" to """Le pseudo Instagram du compte qui doit RECEVOIR les follows — en général le tien.
+
+Écris juste le pseudo, avec ou sans @ : par exemple moncompte.
+
+Ce compte n'a pas besoin d'être lié à PR.SOCIAL pour l'inter-follow : il faut juste qu'il existe et soit public."""),
+        "Nombre max de comptes sources" to ("Nombre de comptes sources" to """Combien de tes comptes (au maximum) suivront la cible pendant cette session d'inter-follow.
+
+La file prend tes comptes activés, jamais la cible elle-même, jamais les comptes en pause, limités ou bannis.
+
+Commence par 3 à 5, puis augmente doucement les jours suivants."""),
+        "Pause après chaque follow (secondes)" to ("Pause entre les follows" to """Pause obligatoire après chaque follow de l'inter-follow, en secondes.
+
+Entre chaque compte, l'app attend ce temps PLUS un petit aléa de 0 à 30 secondes, pour ne pas ressembler à une rafale automatique.
+
+60 secondes par défaut. Pour des comptes fragiles, mets 180 secondes ou plus."""),
+        "Plafond inter-follow / compte / jour" to ("Plafond inter-follow par jour" to """Nombre maximum de follows inter-follow par compte source et par jour.
+
+Exemple : 1 = chaque compte fait au maximum un follow inter-follow par jour. C'est le réglage le plus sûr.
+
+0 = pas de plafond local dans l'app — mais reste prudent, Instagram a ses propres limites."""),
+        "Apparence" to ("Apparence" to """Choisis l'ambiance qui te convient : Clair, Sombre doux, ou Système (l'app suit le mode clair/sombre réglé dans Android).
+
+Le mode sombre est volontairement « pas très sombre » : fond bleu-gris, cartes un peu plus claires, texte bien lisible. Il repose les yeux la nuit sans perdre en contraste.
+
+Le changement s'applique immédiatement et reste enregistré."""),
+        "Thème de l'app" to ("Thème de l'app" to """Clair : fond clair, texte foncé (le rendu par défaut).
+
+Sombre doux : fond bleu-gris pas très noir, texte clair — pensé pour la nuit, sans être agressif.
+
+Système : l'app suit le mode clair ou sombre réglé dans les paramètres Android du téléphone.
+
+Le choix est enregistré et appliqué tout de suite."""),
+        "Bulle flottante (par-dessus les autres applications)" to ("Bulle flottante" to """Affiche un petit rond « PR » flottant par-dessus TOUTES les applications et l'écran d'accueil.
+
+• Glisse le rond pour le déplacer où tu veux.
+• Touche-le : un petit panneau s'ouvre avec l'état du travail, l'ordre en cours, le nombre de comptes prêts, et des boutons Démarrer/Arrêter et Ouvrir l'app.
+• Dans le panneau, « Masquer la bulle » la désactive définitivement.
+
+Android demande une autorisation spéciale « Affichage par-dessus d'autres applications » : l'app t'enverra dans les réglages pour l'accorder. Si tu la refuses, la bulle ne s'affichera pas.
+
+Éteins cet interrupteur à tout moment pour ne plus jamais voir la bulle."""),
+        "Masquer la bulle (désactiver)" to ("Masquer la bulle" to """Ce bouton du panneau éteint la bulle définitivement (même réglage que l'interrupteur dans Plus > Apparence).
+
+Tu pourras la réactiver ici dans les réglages quand tu veux."""),
+        "Journal & dépannage" to ("Journal & dépannage" to """Le journal regroupe tout ce qui s'est passé dans l'app : ordres pris, actions faites, erreurs, pauses, checkpoints, changements de statut des comptes.
+
+• « Exporter le journal en fichier .txt » : enregistre un fichier texte. Tu peux me l'envoyer en cas de bug : je verrai exactement ce qui s'est passé, dans l'ordre.
+• « Copier le journal » : copie le même texte dans le presse-papiers pour le coller directement dans un message.
+
+Sécurité : ta clé API et tes sessionid Instagram ne sont JAMAIS écrits dans le journal exporté."""),
+        "Pause mini ce compte (s) — 0 = global" to ("Pause propre à ce compte" to """Pause minimum entre deux actions pour CE compte seulement, en secondes.
+
+0 = utiliser le réglage global (Plus > Rythme). Celui-ci ne descend jamais sous les 15 s officiels.
+
+Augmente pour un compte fragile (60 à 120 s) sans ralentir tous les autres comptes."""),
+        "Plafond likes+follows / heure — 0 = limites API" to ("Plafond horaire propre au compte" to """Plafond par heure propre à ce compte (likes + follows additionnés).
+
+0 = suivre la limite officielle PR.SOCIAL pour ce compte.
+
+Mets un nombre PLUS PETIT que la limite officielle pour ralentir ce compte précis. L'app prend toujours le plus strict des deux."""),
+        "Plafond / jour ce compte — 0 = limites API" to ("Plafond journalier propre au compte" to """Plafond par jour propre à ce compte.
+
+0 = suivre les limites officielles. Un petit plafond (ex. 15 par jour) est idéal pour un compte récent : il travaillera moins, mais restera loin des zones de risque Instagram."""),
+        "Heure de début autorisée (0-23, vide = toujours)" to ("Heure de début du compte" to """Heure à partir de laquelle CE compte peut travailler (0 à 23).
+
+Vide = aucune restriction. Exemple : début à 8 → ce compte ne prend pas d'ordre avant 8 h.
+
+Avec l'heure de fin, tu donnes à chaque compte ses propres horaires — pratique pour répartir beaucoup de comptes sur la journée."""),
+        "Heure de fin autorisée (0-23, vide = toujours)" to ("Heure de fin du compte" to """Heure jusqu'à laquelle CE compte peut travailler (0 à 23).
+
+Vide = aucune restriction. Exemple : fin à 22 → le compte s'arrête à 22 h, même si le reste du worker continue.
+
+Si un seul des deux champs est rempli, seule cette borne compte."""),
+        "Proxy du compte (optionnel) http://user:pass@host:port" to ("Proxy propre au compte" to """Proxy propre à ce compte (optionnel), au format http://utilisateur:motdepasse@hôte:port.
+
+⚠️ Honnêteté importante : Android ne permet pas à une app classique d'appliquer un proxy différent par compte dans le navigateur intégré. Ce champ CONSERVE ton proxy pour le compte, mais pour changer vraiment l'adresse IP vue par Instagram, il faut une application VPN ou proxy en mode « par application » sur le téléphone.
+
+La vraie protection anti-ban reste le rythme : pause, plafonds, repos.""")
+    )
+
+    private fun showHelp(title: String, body: String) {
+        if (isFinishing) return
+        val tv = TextView(this)
+        val pad = dp(16)
+        tv.setPadding(pad, pad, pad, pad)
+        tv.text = body
+        tv.textSize = 14f
+        tv.setTextColor(col("#111827"))
+        tv.setLineSpacing(0f, 1.18f)
+        val scroll = ScrollView(this)
+        scroll.addView(tv)
+        val b = AlertDialog.Builder(this)
+        b.setTitle("?  $title")
+        b.setView(scroll)
+        b.setPositiveButton("Compris") { d, _ -> d.dismiss() }
+        b.show()
+    }
+
+    private fun helpBadge(title: String, body: String): TextView {
+        val t = TextView(this)
+        t.text = "?"
+        t.textSize = 13f
+        t.setTypeface(t.typeface, android.graphics.Typeface.BOLD)
+        t.setTextColor(Color.WHITE)
+        t.gravity = Gravity.CENTER
+        val g = GradientDrawable()
+        g.shape = GradientDrawable.OVAL
+        g.setColor(col("#1565C0"))
+        t.background = g
+        val s = dp(24)
+        t.layoutParams = LinearLayout.LayoutParams(s, s)
+        t.setPadding(dp(2), dp(2), dp(2), dp(2))
+        t.contentDescription = "Aide : $title"
+        t.setOnClickListener { showHelp(title, body) }
+        return t
+    }
+
+    /**
+     * Ajoute les points d'aide "?" sur tous les paramètres connus d'un écran :
+     * - labels d'interrupteurs/titres : le texte existant reçoit " ?" et devient cliquable ;
+     * - champs de saisie : un titre + badge "?" est inséré juste au-dessus du champ.
+     */
+    private fun attachHelp(root: View) {
+        val edits = ArrayList<EditText>()
+        val labels = ArrayList<TextView>()
+        fun walk(v: View) {
+            when (v) {
+                is EditText -> edits.add(v)
+                is TextView -> labels.add(v)
+                is ViewGroup -> for (i in 0 until v.childCount) walk(v.getChildAt(i))
+            }
+        }
+        walk(root)
+        for (tv in labels) {
+            val key = tv.text?.toString()?.trim().orEmpty()
+            val h = helpTexts[key] ?: continue
+            tv.text = "$key  ?"
+            tv.setOnClickListener { showHelp(h.first, h.second) }
+        }
+        for (et in edits) {
+            val hint = et.hint?.toString().orEmpty()
+            val h = helpTexts[hint] ?: continue
+            val parent = et.parent as? ViewGroup ?: continue
+            val idx = parent.indexOfChild(et)
+            val lp = et.layoutParams
+            parent.removeView(et)
+            val box = LinearLayout(this)
+            box.orientation = LinearLayout.VERTICAL
+            box.layoutParams = lp
+            val row = LinearLayout(this)
+            row.orientation = LinearLayout.HORIZONTAL
+            row.gravity = Gravity.CENTER_VERTICAL
+            val titleTv = label(h.first, 13f, "#111827", true)
+            titleTv.layoutParams = LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
+            )
+            row.addView(titleTv)
+            row.addView(helpBadge(h.first, h.second))
+            box.addView(row)
+            et.layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            box.addView(et)
+            parent.addView(box, idx)
+        }
     }
 
     private fun runInBg(work: () -> String, done: (String) -> Unit) {
@@ -1140,6 +1526,7 @@ class MainActivity : Activity(), WorkerEngine.Callback {
             renderAccountsList()
         }
         b.setNegativeButton("Annuler") { d, _ -> d.dismiss() }
+        try { attachHelp(box) } catch (e: Exception) { }
         b.show()
     }
 
@@ -1549,6 +1936,32 @@ class MainActivity : Activity(), WorkerEngine.Callback {
         parent.addView(gainsCard)
         try { renderGainsInto(gainsContainer) } catch (e: Exception) { }
 
+        // Lien du navigateur PR.SOCIAL (parrainage / page precise, modifiable par l'utilisateur)
+        val browserUrlEt = inputField("Colle ici ton lien PR.SOCIAL (parrainage, inscription, paiement...)")
+        browserUrlEt.setText(store.browserUrl)
+        gainsCard.addView(browserUrlEt)
+        val browserRow = LinearLayout(this)
+        browserRow.orientation = LinearLayout.HORIZONTAL
+        browserRow.addView(darkButton("Ouvrir avec ce lien") {
+            val raw = browserUrlEt.text?.toString().orEmpty().trim()
+            val normalized = when {
+                raw.isBlank() -> "https://pr.social/"
+                raw.startsWith("http://") || raw.startsWith("https://") -> raw
+                else -> "https://$raw"
+            }
+            store.browserUrl = normalized
+            browserUrlEt.setText(normalized)
+            engine.log("Lien du navigateur PR.SOCIAL enregistre")
+            openBrowser(normalized, "PR.SOCIAL")
+        })
+        browserRow.addView(darkButton("Lien par defaut") {
+            browserUrlEt.setText("https://pr.social/")
+            store.browserUrl = "https://pr.social/"
+            showMessage("Navigateur PR.SOCIAL", "Lien remis a https://pr.social/")
+        })
+        gainsCard.addView(browserRow)
+        gainsCard.addView(label("Lien de parrainage : colle ton lien d'invitation complet pour inviter quelqu'un a creer un nouveau compte PR.SOCIAL avec ton code. Le champ sert aussi pour une page precise (paiement, cle API...).", 12f, "#64748B"))
+
         // ---- Anti-ban / arriere-plan ----
         val bgCard = card()
         bgCard.addView(label("Anti-ban, arrière-plan & écran éteint", 16f, "#111827", true))
@@ -1622,10 +2035,176 @@ class MainActivity : Activity(), WorkerEngine.Callback {
         interfollCard.addView(fullWidthDarkButton("Arrêter la file inter-follow") { engine.stopInterfollow() })
         parent.addView(interfollCard)
 
+        // ---- Apparence (theme clair/sombre) + bulle flottante ----
+        val lookCard = card()
+        lookCard.addView(label("Apparence", 16f, "#111827", true))
+        lookCard.addView(label("Thème de l'app", 14f, "#111827", true))
+        val themeRow = LinearLayout(this)
+        themeRow.orientation = LinearLayout.HORIZONTAL
+        fun themeButton(text: String, mode: String): Button {
+            val current = store.themeMode == mode
+            return darkButton(if (current) "✓ $text" else text) {
+                if (store.themeMode != mode) {
+                    store.themeMode = mode
+                    recreate()
+                }
+            }
+        }
+        themeRow.addView(themeButton("Clair", "light"))
+        themeRow.addView(themeButton("Système", "system"))
+        themeRow.addView(themeButton("Sombre", "dark"))
+        lookCard.addView(themeRow)
+        lookCard.addView(label("Mode sombre doux (bleu-gris, pas très noir), clair, ou automatique selon Android.", 12f, "#64748B"))
+        lookCard.addView(switchRow("Bulle flottante (par-dessus les autres applications)", store.bubbleEnabled) { on -> onBubbleToggle(on) })
+        lookCard.addView(label("Petit rond PR flottant : glisse-le pour le déplacer, touche-le pour les détails du travail. Désactive cet interrupteur pour ne plus jamais l'afficher.", 12f, "#64748B"))
+        parent.addView(lookCard)
+
+        // ---- Journal & dépannage (export pour les bugs) ----
+        val exportCard = card()
+        exportCard.addView(label("Journal & dépannage", 16f, "#111827", true))
+        exportCard.addView(label("Toutes les actions de l'app (ordres, erreurs, pauses, statuts) dans un fichier texte à m'envoyer en cas de bug. La clé API et les sessions Instagram ne sont jamais incluses.", 12f, "#64748B"))
+        exportCard.addView(fullWidthDarkButton("Exporter le journal en fichier .txt") { exportJournalToFile() })
+        exportCard.addView(fullWidthDarkButton("Copier le journal (à coller en cas de bug)") { copyJournalToClipboard() })
+        parent.addView(exportCard)
+
         val about = card()
         about.addView(label("À propos & sécurité", 16f, "#111827", true))
         about.addView(label("• API officielle : https://api.pr.social/docs/worker\n• L'API donne les ordres et paie si Instagram voit l'action ; elle ne like/follow pas à ta place.\n• Nouvelle compte IG : le 1er like confirme le compte.\n• Jamais ton compte principal, jamais ton mot de passe Instagram dans une app.\n• Respecte retry_after : insister = flood.\n• Commentaires Instagram : non fournis aux logiciels (service_not_for_software).", 13f, "#475569"))
         parent.addView(about)
+    }
+
+    // ------------------------------------------------------------ bulle flottante
+
+    private fun onBubbleToggle(on: Boolean) {
+        store.bubbleEnabled = on
+        if (!on) {
+            try { stopService(Intent(this, BubbleService::class.java)) } catch (e: Exception) { }
+            engine.log("Bulle flottante desactivee")
+            return
+        }
+        if (Settings.canDrawOverlays(this)) {
+            startBubble()
+            return
+        }
+        Toast.makeText(
+            this,
+            "Active « Autoriser l'affichage par-dessus d'autres applications » pour PR Worker IG, puis reviens : la bulle démarrera automatiquement.",
+            Toast.LENGTH_LONG
+        ).show()
+        val pkg = Uri.parse("package:" + packageName)
+        val attempts = listOf(
+            Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, pkg),
+            Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION),
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg)
+        )
+        for (attempt in attempts) {
+            try {
+                startActivityForResult(attempt, REQ_OVERLAY)
+                return
+            } catch (e: Exception) { }
+        }
+        showMessage("Bulle flottante", "Impossible d'ouvrir les réglages automatiquement. Ouvre manuellement : Android > Applications > PR Worker IG > Autres autorisations > Affichage par-dessus d'autres applications, puis rallume l'interrupteur ici.")
+    }
+
+    private fun startBubble() {
+        try {
+            val intent = Intent(this, BubbleService::class.java)
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
+            engine.log("Bulle flottante activee")
+            Toast.makeText(this, "Bulle activée : touche le rond PR pour les détails.", Toast.LENGTH_LONG).show()
+        } catch (e: Exception) {
+            showMessage("Bulle flottante", "Démarrage impossible : ${e.message}")
+        }
+    }
+
+    // ------------------------------------------------------------ export du journal
+
+    private fun buildJournalExport(): String {
+        val sb = StringBuilder()
+        val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
+        sb.appendLine("PR Worker IG — journal exporte le " + fmt.format(Date()))
+        try {
+            val pi = packageManager.getPackageInfo(packageName, 0)
+            sb.appendLine("Version app : " + pi.versionName + " (code " + pi.longVersionCode + ")")
+        } catch (e: Exception) { }
+        sb.appendLine("Android : " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ") · Appareil : " + Build.MODEL)
+        sb.appendLine()
+        sb.appendLine("== ETAT ==")
+        sb.appendLine("Etat worker : " + stateFr(engine.state).first + " — " + engine.detail)
+        val cur = engine.currentOrder
+        sb.appendLine("Ordre en cours : " + if (cur != null) "#" + cur.orderId + " " + cur.action + " @" + cur.account + " " + cur.url else "aucun")
+        val accounts = try { store.allAccounts() } catch (e: Exception) { emptyList() }
+        val now = System.currentTimeMillis()
+        sb.appendLine("Comptes : " + accounts.size + " · prets : " + accounts.count { it.ready(now) })
+        sb.appendLine("Cle API : " + if (store.getToken().isNotBlank()) "enregistree (valeur jamais exportee)" else "absente")
+        sb.appendLine()
+        sb.appendLine("== REGLAGES (sans secrets) ==")
+        sb.appendLine("Likes/Follows : " + store.likeOn + "/" + store.followOn + " · Batch : " + store.batchMode + " x" + store.batchCount + " · Auto-clic : " + store.autoClickOn)
+        sb.appendLine("Pause mini : " + store.minDelaySec + "s · Alea : +" + store.jitterSec + "s · Plafond/jour/compte : " + store.dailyCapPerAccount)
+        sb.appendLine("Sommeil : " + store.sleepEnabled + " " + store.sleepStartHour + "h-" + store.sleepWakeHour + "h · Repos anti-ban : tous les " + store.restEveryActions + " (" + store.restMinutes + " min) · Pause checkpoint : " + store.checkpointRestHours + "h")
+        sb.appendLine("Headless : " + store.executionHeadless + " · Reboot auto : " + store.autoStartOnBoot + " · Theme : " + store.themeMode + " · Bulle : " + store.bubbleEnabled)
+        sb.appendLine("Phases horaires : " + store.phasesEnabled + " :: " + store.phasesText.replace("\n", " | "))
+        sb.appendLine("Inter-follow : delai " + store.interfollDelaySec + "s · plafond/jour " + store.interfollDailyCap)
+        sb.appendLine("Lien navigateur PR.SOCIAL : " + store.browserUrl)
+        sb.appendLine()
+        sb.appendLine("== COMPTES ==")
+        for (a in accounts) {
+            sb.appendLine(
+                "@" + a.username +
+                    " · " + if (a.enabled) "active" else "eteint" +
+                    " · sante=" + a.healthStatus.ifBlank { "ok" } + " " + a.healthDetail +
+                    " · confirm=" + a.confirmState + " check=" + a.checkStatus + " " + a.checkReason +
+                    " · taches=" + a.tasksCompleted + " · gagne=" + formatUsd(a.earnedUsd) +
+                    " · like jour " + a.likeDayUsed + "/" + a.likeDayCap +
+                    " · follow jour " + a.followDayUsed + "/" + a.followDayCap +
+                    " · attente=" + a.waitUntil +
+                    " · session=" + if (a.sessionIdEnc.isNotBlank()) "oui (chiffree, jamais exportee)" else "non" +
+                    " · derniere tache : " + a.lastTaskAt
+            )
+        }
+        sb.appendLine()
+        sb.appendLine("== JOURNAL WORKER (dernieres lignes, plus recent en premier) ==")
+        for (line in engine.logsSnapshot()) sb.appendLine(line)
+        sb.appendLine()
+        sb.appendLine("== HISTORIQUE DES ACTIONS (500 dernieres) ==")
+        val hist = try { store.history(500) } catch (e: Exception) { emptyList() }
+        for (h in hist) {
+            sb.appendLine(
+                fmt.format(Date(h.createdAtMs)) + " · @" + h.account + " · " + h.action +
+                    " · " + h.status + " · " + formatUsd(h.reward) + " · ordre #" + h.orderId +
+                    " · erreur : " + h.error + " · " + h.url
+            )
+        }
+        return sb.toString()
+    }
+
+    private fun copyJournalToClipboard() {
+        val text = buildJournalExport()
+        try {
+            val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+            cm.setPrimaryClip(ClipData.newPlainText("Journal PR Worker IG", text))
+            Toast.makeText(this, "Journal copié (" + text.length + " caractères) : colle-le ici en cas de bug.", Toast.LENGTH_LONG).show()
+            engine.log("Journal copie dans le presse-papiers")
+        } catch (e: Exception) {
+            showMessage("Journal", "Copie impossible : ${e.message}")
+        }
+    }
+
+    private fun exportJournalToFile() {
+        pendingExportText = buildJournalExport()
+        val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TITLE, "prworker-journal-" + stamp + ".txt")
+        }
+        try {
+            startActivityForResult(intent, REQ_EXPORT_DOC)
+        } catch (e: Exception) {
+            showMessage("Export du journal", "Aucune application disponible pour créer un fichier : ${e.message}
+
+Utilise plutôt le bouton « Copier le journal ».")
+        }
     }
 
     private fun parseInt(et: EditText, def: Int): Int =

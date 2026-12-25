@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg">#242E3E</color>
+    <color name="card">#2D394E</color>
+    <color name="card_stroke">#44546E</color>
+    <color name="text_primary">#EAF0F7</color>
+    <color name="text_secondary">#AAB9CF</color>
+    <color name="text_muted">#8496AE</color>
+    <color name="ig_pink">#D62976</color>
+    <color name="ig_orange">#FA7E1E</color>
+    <color name="money_green">#2ECC71</color>
+    <color name="amber">#F5B041</color>
+    <color name="pr_blue">#6FA8FF</color>
+    <color name="nav_selected_bg">#33507F</color>
+    <color name="btn_dark_bg">#3A475E</color>
+    <color name="btn_dark_stroke">#54667F</color>
+</resources>

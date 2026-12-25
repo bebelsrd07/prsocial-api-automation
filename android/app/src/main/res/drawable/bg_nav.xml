@@ -3,7 +3,7 @@
     <item android:state_pressed="true">
         <shape android:shape="rectangle">
             <corners android:radius="24dp" />
-            <solid android:color="#DBEAFE" />
+            <solid android:color="@color/nav_selected_bg" />
         </shape>
     </item>
     <item>

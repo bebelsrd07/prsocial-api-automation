@@ -181,6 +181,24 @@ class Store(context: Context) {
         get() = prefs.getBoolean("autostart_boot", false)
         set(v) = prefs.edit().putBoolean("autostart_boot", v).apply()
 
+    /** Theme : "light" | "dark" | "system" (defaut system). */
+    var themeMode: String
+        get() = prefs.getString("theme_mode", "system") ?: "system"
+        set(v) = prefs.edit().putString("theme_mode", v).apply()
+
+    /** Lien d'entree du navigateur PR.SOCIAL (modifiable : parrainage, inscription, paiement...). */
+    var browserUrl: String
+        get() = prefs.getString("browser_url", "https://pr.social/") ?: "https://pr.social/"
+        set(v) {
+            val u = v.trim().ifBlank { "https://pr.social/" }
+            prefs.edit().putString("browser_url", u).apply()
+        }
+
+    /** Bulle flottante par-dessus les autres applications (activable/desactivable dans Plus). */
+    var bubbleEnabled: Boolean
+        get() = prefs.getBoolean("bubble_on", false)
+        set(v) = prefs.edit().putBoolean("bubble_on", v).apply()
+
     /** UA par compte (stable) pour l'executor headless : cle "ua_<username>". */
     fun uaFor(username: String, options: List<String>): String {
         val key = "ua_" + username.lowercase()

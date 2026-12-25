@@ -152,10 +152,14 @@ class MainActivity : Activity(), WorkerEngine.Callback {
         api = AppCore.api
         engine = AppCore.engine
         engine.addCallback(this)
-        // Execution : ecran visible -> ExecutorActivity ; sinon service arriere-plan.
+        // Execution : mode sans ecran (headless) toujours passe par le service,
+        // meme si l'app est ouverte ; sinon ecran visible -> ExecutorActivity,
+        // arriere-plan -> service (notification).
         engine.onDispatchRequest = { order ->
             handler.post {
-                if (activityResumed && !isFinishing) {
+                if (store.executionHeadless) {
+                    WorkerService.dispatchFromBackground(applicationContext, order, store)
+                } else if (activityResumed && !isFinishing) {
                     openExecutor(order, allowAuto = true, localConfirm = false, browseOnly = false)
                 } else {
                     WorkerService.dispatchFromBackground(applicationContext, order, store)
@@ -615,6 +619,23 @@ Bouton Batterie : autorise l'app à travailler en arrière-plan sans limite. San
 ⚠️ Instagram peut détecter ce mode : checkpoint, page qui ne se charge pas, action non vue (donc non payée). Dans ce cas, l'app libère l'ordre au lieu de le rapporter à tort.
 
 Désactivé par défaut. Le mode écran semi-auto reste le plus fiable : tu vois tout et tu cliques toi-même. Comptes secondaires uniquement en headless."""),
+        "Mode 100% automatique (sans écran)" to ("Mode 100% automatique (sans écran)" to """C'est le raccourci tout-en-un du worker : un seul interrupteur active le mode sans écran, l'auto-clic et la coupe des photos Instagram.
+
+Concrètement, quand il est activé :
+• les tâches sont exécutées en arrière-plan, écran éteint ou app ouverte, sans que tu aies à cliquer dans Instagram ;
+• les photos et vidéos Instagram ne sont pas chargées (beaucoup moins de données consommées) ;
+• les liens cassés sont annulés automatiquement, les « déjà fait » sont libérés sans rapport, les checkpoints et sessions expirées mettent le compte en pause.
+
+Conditions indispensables : chaque compte utilisé doit avoir sa session Instagram importée ou connectée, et le Travail doit être activé ci-dessus.
+
+Éteins cet interrupteur pour revenir au mode semi-auto avec écran, où tu cliques toi-même dans Instagram."""),
+        "Ne pas charger les photos/vidéos Instagram (économie de données)" to ("Photos/vidéos Instagram coupées" to """Empêche l'écran de tâche et le mode sans écran de charger les photos et vidéos des publications Instagram.
+
+Résultat : les pages se chargent plus vite et consomment beaucoup moins de données mobiles. Les boutons Cœur et Suivre restent détectés dans la structure de la page, même sans les images.
+
+Exception rare : si une page a absolument besoin d'une image pour afficher son bouton, désactive ce réglage le temps de tester cette tâche.
+
+Le navigateur PR.SOCIAL intégré n'est pas concerné : seules les pages Instagram de l'Executor sont allégées."""),
         "Redémarrer le travail après reboot du téléphone" to ("Redémarrage après reboot" to """Si activé et si ta clé API est enregistrée, le worker redémarre tout seul après un redémarrage du téléphone.
 
 Pratique si le téléphone s'éteint ou redémarre : pas besoin de rouvrir l'app.
@@ -1142,6 +1163,35 @@ La vraie protection anti-ban reste le rythme : pause, plafonds, repos.""")
         }
         wRow.addView(workSwitch)
         workCard.addView(wRow)
+        val autoRow = switchRow(
+            "Mode 100% automatique (sans écran)",
+            store.executionHeadless && store.autoClickOn && store.blockImages
+        ) { on ->
+            if (on) {
+                store.executionHeadless = true
+                store.autoClickOn = true
+                store.blockImages = true
+                engine.log("Mode 100% automatique active : taches sans ecran, images coupees")
+                Toast.makeText(this, "Mode automatique : les tâches partent sans écran (session requise par compte).", Toast.LENGTH_LONG).show()
+            } else {
+                store.executionHeadless = false
+                store.autoClickOn = false
+                engine.log("Mode 100% automatique desactive : retour semi-auto avec ecran")
+            }
+            renderHome()
+        }
+        (autoRow.getChildAt(0) as? TextView)?.apply {
+            text = text.toString() + "  ?"
+            setOnClickListener {
+                helpTexts["Mode 100% automatique (sans écran)"]?.let { showHelp(it.first, it.second) }
+            }
+        }
+        workCard.addView(autoRow)
+        workCard.addView(label(
+            if (store.executionHeadless) "Sans écran : rien à cliquer, les tâches partent toutes seules."
+            else "Semi-auto : tu cliques dans Instagram via l'écran de tâche.",
+            12f, "#64748B"
+        ))
         parent.addView(workCard)
 
         // --- Ordre en cours ---
@@ -1153,9 +1203,13 @@ La vraie protection anti-ban reste le rythme : pause, plafonds, repos.""")
             c.addView(label(current.url, 12f, "#64748B"))
             val leftMs = current.deadlineMs - System.currentTimeMillis()
             c.addView(label("Temps restant : ${formatCountdown(leftMs)} (libération auto à 520s)", 12f, "#B45309"))
-            c.addView(primaryButton("Ouvrir Instagram et faire l'action") {
-                openExecutor(current, allowAuto = true, localConfirm = false, browseOnly = false)
-            })
+            if (store.executionHeadless) {
+                c.addView(label("En cours sans écran, en arrière-plan : rien à cliquer. Si la session expire, reconnecte le compte (Comptes > ⋮).", 12f, "#64748B"))
+            } else {
+                c.addView(primaryButton("Ouvrir Instagram et faire l'action") {
+                    openExecutor(current, allowAuto = true, localConfirm = false, browseOnly = false)
+                })
+            }
             parent.addView(c)
         }
 
@@ -1970,6 +2024,7 @@ La vraie protection anti-ban reste le rythme : pause, plafonds, repos.""")
             store.executionHeadless = on
             if (on) showMessage("Headless", "Mode expérimental : un WebView de service clique tout seul, écran éteint.\n\nInstagram peut le détecter ou bloquer le chargement. Reste le mode par défaut = écran Executor, vérifiable à l'œil. Comptes secondaires uniquement.")
         })
+        bgCard.addView(switchRow("Ne pas charger les photos/vidéos Instagram (économie de données)", store.blockImages) { store.blockImages = it })
         bgCard.addView(switchRow("Redémarrer le travail après reboot du téléphone", store.autoStartOnBoot) { store.autoStartOnBoot = it })
         restEveryEt = numberField("Repos anti-ban tous les N accomplissements (0 = off)", store.restEveryActions)
         bgCard.addView(restEveryEt)
@@ -2142,7 +2197,7 @@ La vraie protection anti-ban reste le rythme : pause, plafonds, repos.""")
         sb.appendLine("Likes/Follows : " + store.likeOn + "/" + store.followOn + " · Batch : " + store.batchMode + " x" + store.batchCount + " · Auto-clic : " + store.autoClickOn)
         sb.appendLine("Pause mini : " + store.minDelaySec + "s · Alea : +" + store.jitterSec + "s · Plafond/jour/compte : " + store.dailyCapPerAccount)
         sb.appendLine("Sommeil : " + store.sleepEnabled + " " + store.sleepStartHour + "h-" + store.sleepWakeHour + "h · Repos anti-ban : tous les " + store.restEveryActions + " (" + store.restMinutes + " min) · Pause checkpoint : " + store.checkpointRestHours + "h")
-        sb.appendLine("Headless : " + store.executionHeadless + " · Reboot auto : " + store.autoStartOnBoot + " · Theme : " + store.themeMode + " · Bulle : " + store.bubbleEnabled)
+        sb.appendLine("Headless : " + store.executionHeadless + " · Reboot auto : " + store.autoStartOnBoot + " · Theme : " + store.themeMode + " · Bulle : " + store.bubbleEnabled + " · Images IG bloquees : " + store.blockImages)
         sb.appendLine("Phases horaires : " + store.phasesEnabled + " :: " + store.phasesText.replace("\n", " | "))
         sb.appendLine("Inter-follow : delai " + store.interfollDelaySec + "s · plafond/jour " + store.interfollDailyCap)
         sb.appendLine("Lien navigateur PR.SOCIAL : " + store.browserUrl)

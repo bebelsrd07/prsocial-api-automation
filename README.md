@@ -79,6 +79,17 @@ Voir section dédiée ci-dessous.
 - **Export du journal** (Plus > Journal & dépannage) : fichier `.txt` via le sélecteur Android ou copie presse-papiers — toutes les actions, erreurs et statuts, **sans aucun secret** (ni clé API, ni sessionid), à joindre en cas de bug.
 - **Validation du bon compte Instagram à la reconnexion** : après connexion dans l'Executor (un compte Meta peut contenir plusieurs comptes IG), l'écran « Choisir le compte et valider » liste les comptes détectés dans la page (profil, navigation, sélecteur Meta) ; la session n'est enregistrée que pour le compte sélectionné. En mode reconnexion, les pages de login/challenge ne ferment plus l'écran.
 
+## Nouveautés v4 (liens cassés, full auto, cookies, installation)
+
+- **Retour automatique sur lien cassé** : la page Instagram « page pas disponible » (FR/EN/ES/PT) ou une erreur HTTP 404/410 est détectée dans l'Executor **et** en headless → l'ordre est annulé via `/cancel` et le worker passe au suivant, sans attendre le timer de 10 minutes.
+- **« Déjà fait » libéré sans rapport** : si le post est déjà liké ou le compte déjà suivi, l'ordre est libéré (`/ignore`) immédiatement au lieu d'être rapporté (comportement des workers existants, ex. WanzWorker).
+- **Bouton introuvable en headless** : un second essai après quelques secondes, puis libération rapide (au lieu d'attendre 90 s).
+- **Mode sans écran vraiment respecté** : quand le headless est actif, les tâches partent dans le service **même si l'app est ouverte** (avant, l'écran de tâche s'ouvrait quand même). En headless, les comptes sans sessionid importée sont sautés.
+- **Interrupteur « Mode 100% automatique (sans écran) »** dans la carte Travail de l'accueil : active sans-écran + auto-clic + images coupées en un geste.
+- **Photos/vidéos Instagram non chargées** (réglage dédié, activé par défaut) : pages plus rapides, beaucoup moins de données mobiles ; les boutons Like/Suivre restent détectés.
+- **Cookies PR.SOCIAL préservés** : l'Executor et le headless n'effacent plus **tous** les cookies du CookieManager partagé (seuls les cookies Instagram du compte sont écrasés) ; le navigateur PR.SOCIAL accepte les cookies tiers et les enregistre explicitement (`flush`) à chaque page/pause.
+- **Installation par-dessus l'ancienne version** : la CI met en cache la clé de signature debug pour que les builds suivants aient la **même signature** et s'installent en mise à jour (une désinstallation reste nécessaire pour la toute première fois si la version précédente était signée avec une autre clé éphémère).
+
 ## Sécurité
 
 - Clé API et `sessionid` chiffrés au repos (Keystore AES-GCM), jamais loggés, `allowBackup=false`.

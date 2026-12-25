@@ -11,8 +11,8 @@ android {
         // Android 9 = API 28 : cible le Motorola Moto Z3 Play et plus récent.
         minSdk = 28
         targetSdk = 34
-        versionCode = 3
-        versionName = "3.0.0"
+        versionCode = 4
+        versionName = "4.0.0"
         applicationId = "com.prworker.ig"
     }
 

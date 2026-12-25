@@ -11,6 +11,8 @@ import android.view.View
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
@@ -103,6 +105,26 @@ class ExecutorActivity : Activity() {
         }
 
         @JavascriptInterface
+        fun linkBroken() {
+            handler.post {
+                if (!finished) {
+                    tvSub.text = "Lien Instagram indisponible : annulation automatique, tache suivante..."
+                    finishWith(WorkerEngine.RESULT_CANCEL)
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun alreadyDone() {
+            handler.post {
+                if (!finished) {
+                    tvSub.text = "Action deja faite sur Instagram : ordre libere sans rapport"
+                    finishWith(WorkerEngine.RESULT_IGNORE)
+                }
+            }
+        }
+
+        @JavascriptInterface
         fun accountsDetected(csv: String) {
             handler.post {
                 csv.split(",").forEach { raw ->
@@ -180,6 +202,8 @@ class ExecutorActivity : Activity() {
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
         settings.databaseEnabled = true
+        // Economie de donnees : pas de photos/videos Instagram chargees si active.
+        settings.loadsImagesAutomatically = !store.blockImages
         settings.loadWithOverviewMode = true
         settings.useWideViewPort = true
         settings.setSupportZoom(true)
@@ -202,6 +226,20 @@ class ExecutorActivity : Activity() {
             }
         }
         webView.webViewClient = object : WebViewClient() {
+            override fun onReceivedHttpError(
+                view: WebView?,
+                request: WebResourceRequest?,
+                errorResponse: WebResourceResponse?
+            ) {
+                super.onReceivedHttpError(view, request, errorResponse)
+                try {
+                    val code = errorResponse?.statusCode ?: 0
+                    if (!browseOnly && request?.isForMainFrame == true && (code == 404 || code == 410)) {
+                        finishWith(WorkerEngine.RESULT_CANCEL)
+                    }
+                } catch (e: Exception) { }
+            }
+
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 progress.visibility = View.GONE
@@ -217,16 +255,17 @@ class ExecutorActivity : Activity() {
 
         val sessionId = store.getSessionPlain(account)
         if (sessionId.isNotBlank() && startUrl.contains("instagram.com")) {
-            // Petit delai : on remplace les cookies du compte precedent par ce sessionid.
-            cm.removeAllCookies {
-                val dsUser = sessionId.substringBefore("%3A").substringBefore(":")
-                cm.setCookie("https://www.instagram.com", "sessionid=$sessionId; path=/; domain=.instagram.com")
-                if (dsUser.length in 5..20 && dsUser.all { it.isDigit() }) {
-                    cm.setCookie("https://www.instagram.com", "ds_user_id=$dsUser; path=/; domain=.instagram.com")
-                }
-                cm.flush()
-                webView.loadUrl(startUrl)
+            // IMPORTANT : pas de removeAllCookies() ici. Le CookieManager est partage
+            // avec le navigateur PR.SOCIAL : tout effacer detruirait sa connexion
+            // a chaque ouverture de l'Executor. On ecrase seulement les cookies du
+            // compte Instagram concerne (sessionid + ds_user_id).
+            val dsUser = sessionId.substringBefore("%3A").substringBefore(":")
+            cm.setCookie("https://www.instagram.com", "sessionid=$sessionId; path=/; domain=.instagram.com")
+            if (dsUser.length in 5..20 && dsUser.all { it.isDigit() }) {
+                cm.setCookie("https://www.instagram.com", "ds_user_id=$dsUser; path=/; domain=.instagram.com")
             }
+            cm.flush()
+            webView.loadUrl(startUrl)
         } else {
             webView.loadUrl(startUrl)
         }
@@ -242,7 +281,11 @@ class ExecutorActivity : Activity() {
             (function(){
               try {
                 var u = location.href.toLowerCase();
-                var t = (document.body ? document.body.innerText : '').toLowerCase();
+                var t = ((document.body ? document.body.innerText : '') + '').toLowerCase().split('’').join("'");
+                var broken = ["this page isn't available","this page is not available","sorry, this page isn't available","the link may be broken","this page may have been removed","page not found","cette page n'est malheureusement pas disponible","cette page n'est pas disponible","le lien que vous avez suivi peut-être rompu","la page a été supprimée","esta página no está disponible","esta página não está disponível"];
+                var isBroken = false;
+                for (var b = 0; b < broken.length; b++) { if (t.indexOf(broken[b]) >= 0) { isBroken = true; break; } }
+                if (isBroken || u.indexOf('/404') >= 0) { window.AndroidBridge.linkBroken(); return; }
                 var phrases = ['try again later','we limit how often','temporarily blocked','suspicious activity','confirm your identity','help us confirm','we detected unusual','action blocked','unusual activity','challenge required','we restrict certain activity'];
                 var hit = '';
                 for (var i=0;i<phrases.length;i++){ if (t.indexOf(phrases[i]) >= 0) { hit = phrases[i]; break; } }
@@ -267,7 +310,7 @@ class ExecutorActivity : Activity() {
               try {
                 // LIKE : bouton coeur. Apres un like, l'aria-label devient Unlike / Je n'aime plus.
                 var unlikeSvg = document.querySelector('svg[aria-label="Unlike"], svg[aria-label="Unlike"], svg[aria-label*="Unlike"]');
-                if (unlikeSvg) { log('deja like'); confirmLater(); return 'already'; }
+                if (unlikeSvg) { log('deja like : liberation sans rapport'); try{ window.AndroidBridge.alreadyDone(); }catch(e){} return 'already'; }
                 var likeSvg = document.querySelector('svg[aria-label="Like"]');
                 if (!likeSvg) {
                   var all = document.querySelectorAll('svg[aria-label]');
@@ -282,6 +325,12 @@ class ExecutorActivity : Activity() {
                 }
                 // FOLLOW : bouton avec le texte exact.
                 var btns = document.querySelectorAll('button');
+                for (var k=0;k<btns.length;k++){
+                  var tt = (btns[k].innerText || '').trim();
+                  if (tt === 'Following' || tt === 'Followed' || tt === 'Abonné' || tt === 'Abonnée' || tt === 'Suivi' || tt === 'Suivie') {
+                    log('deja suivi : liberation sans rapport'); try{ window.AndroidBridge.alreadyDone(); }catch(e){} return 'already-follow';
+                  }
+                }
                 for (var j=0;j<btns.length;j++){
                   var t = (btns[j].innerText || '').trim();
                   if (t === 'Follow' || t === 'Suivre' || t === 'Suivre' ) {

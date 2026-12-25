@@ -177,6 +177,11 @@ class Store(context: Context) {
         get() = prefs.getBoolean("exec_headless", false)
         set(v) = prefs.edit().putBoolean("exec_headless", v).apply()
 
+    /** true = ne pas charger les photos/videos Instagram dans l'Executor (economie de donnees). */
+    var blockImages: Boolean
+        get() = prefs.getBoolean("block_images", true)
+        set(v) = prefs.edit().putBoolean("block_images", v).apply()
+
     var autoStartOnBoot: Boolean
         get() = prefs.getBoolean("autostart_boot", false)
         set(v) = prefs.edit().putBoolean("autostart_boot", v).apply()

@@ -348,6 +348,8 @@ class WorkerEngine(
             val overHour = hourCapEff > 0 && hourUsed >= hourCapEff
             val overDay = dayCapEff > 0 && dayUsed >= dayCapEff
             a.enabled && !exclude.contains(a.username) && a.waitUntil <= now && !blockedHealth &&
+                // Sans ecran : un compte sans sessionid importe ne peut rien faire, on le saute.
+                !(store.executionHeadless && a.sessionIdEnc.isBlank()) &&
                 inActiveWindow(a, hour) && !overHour && !overDay &&
                 !(service.action.equals("follow", true) && a.confirmState == "none") &&
                 !(service.action.equals("follow", true) && a.confirmState == "waiting") &&

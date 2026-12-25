@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.res.Configuration
 import android.os.Bundle
+import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -98,6 +99,14 @@ class BrowserActivity : Activity() {
         val settings = webView.settings
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
+        settings.databaseEnabled = true
+        // Cookies persistants : la session PR.SOCIAL doit survivre a la fermeture
+        // du navigateur integre (flush explicites ci-dessous et dans onPause).
+        try {
+            val cm = CookieManager.getInstance()
+            cm.setAcceptCookie(true)
+            cm.setAcceptThirdPartyCookies(webView, true)
+        } catch (e: Exception) { }
         settings.loadWithOverviewMode = true
         settings.useWideViewPort = true
         settings.userAgentString =
@@ -123,6 +132,7 @@ class BrowserActivity : Activity() {
                         urlEt.setText(url)
                     }
                 } catch (e: Exception) { }
+                try { CookieManager.getInstance().flush() } catch (e: Exception) { }
             }
         }
         webView.loadUrl(url)
@@ -133,7 +143,13 @@ class BrowserActivity : Activity() {
         else super.onBackPressed()
     }
 
+    override fun onPause() {
+        try { CookieManager.getInstance().flush() } catch (e: Exception) { }
+        super.onPause()
+    }
+
     override fun onDestroy() {
+        try { CookieManager.getInstance().flush() } catch (e: Exception) { }
         try {
             webView.stopLoading()
             (webView.parent as? android.view.ViewGroup)?.removeView(webView)

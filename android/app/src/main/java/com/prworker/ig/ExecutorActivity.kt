@@ -21,6 +21,7 @@ import android.widget.TextView
 import com.prworker.ig.data.Store
 import com.prworker.ig.data.IgAccount
 import com.prworker.ig.data.UsernameNorm
+import com.prworker.ig.worker.IgCookies
 import com.prworker.ig.worker.WorkerEngine
 
 /**
@@ -120,6 +121,16 @@ class ExecutorActivity : Activity() {
                 if (!finished) {
                     tvSub.text = "Action deja faite sur Instagram : ordre libere sans rapport"
                     finishWith(WorkerEngine.RESULT_IGNORE)
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun requested() {
+            handler.post {
+                if (!finished) {
+                    tvSub.text = "Compte prive : demande envoyee (pas un suivi) : ordre libere, tache suivante"
+                    finishWith(WorkerEngine.RESULT_REQUESTED)
                 }
             }
         }
@@ -243,6 +254,11 @@ class ExecutorActivity : Activity() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 progress.visibility = View.GONE
+                // Capture la session Instagram complete de ce compte (mode tache uniquement ;
+                // en reconnexion, la capture se fait au moment de la validation explicite).
+                if (!browseOnly && !url.isNullOrBlank() && url.contains("instagram.com")) {
+                    try { IgCookies.capture(store, account) } catch (e: Exception) { }
+                }
                 addUrlCandidate(url)
                 detectAccountsPage(view)
                 detectBlockedPage(view)
@@ -253,22 +269,14 @@ class ExecutorActivity : Activity() {
         }
         webView.setDownloadListener { _, _, _, _, _ -> }
 
-        val sessionId = store.getSessionPlain(account)
-        if (sessionId.isNotBlank() && startUrl.contains("instagram.com")) {
+        if (startUrl.contains("instagram.com")) {
             // IMPORTANT : pas de removeAllCookies() ici. Le CookieManager est partage
             // avec le navigateur PR.SOCIAL : tout effacer detruirait sa connexion
-            // a chaque ouverture de l'Executor. On ecrase seulement les cookies du
-            // compte Instagram concerne (sessionid + ds_user_id).
-            val dsUser = sessionId.substringBefore("%3A").substringBefore(":")
-            cm.setCookie("https://www.instagram.com", "sessionid=$sessionId; path=/; domain=.instagram.com")
-            if (dsUser.length in 5..20 && dsUser.all { it.isDigit() }) {
-                cm.setCookie("https://www.instagram.com", "ds_user_id=$dsUser; path=/; domain=.instagram.com")
-            }
-            cm.flush()
-            webView.loadUrl(startUrl)
-        } else {
-            webView.loadUrl(startUrl)
+            // a chaque ouverture de l'Executor. On restaure seulement la session
+            // complete du compte Instagram concerne (cf. IgCookies).
+            IgCookies.apply(store, account)
         }
+        webView.loadUrl(startUrl)
     }
 
     /** Detection checkpoint / limite Instagram / session expiree a partir du texte visible. */
@@ -286,7 +294,7 @@ class ExecutorActivity : Activity() {
                 var isBroken = false;
                 for (var b = 0; b < broken.length; b++) { if (t.indexOf(broken[b]) >= 0) { isBroken = true; break; } }
                 if (isBroken || u.indexOf('/404') >= 0) { window.AndroidBridge.linkBroken(); return; }
-                var phrases = ['try again later','we limit how often','temporarily blocked','suspicious activity','confirm your identity','help us confirm','we detected unusual','action blocked','unusual activity','challenge required','we restrict certain activity'];
+                var phrases = ['try again later','we limit how often','temporarily blocked','suspicious activity','confirm your identity','help us confirm','we detected unusual','action blocked','unusual activity','challenge required','we restrict certain activity','reessayer plus tard','réessayer plus tard','nous limitons la fréquence','nous limitons la frequence','action bloquée','action bloquee','nous restreignons certaines activités','veuillez réessayer plus tard'];
                 var hit = '';
                 for (var i=0;i<phrases.length;i++){ if (t.indexOf(phrases[i]) >= 0) { hit = phrases[i]; break; } }
                 if (u.indexOf('/challenge') >= 0 || hit) { window.AndroidBridge.checkpointDetected(hit || u); return; }
@@ -325,6 +333,14 @@ class ExecutorActivity : Activity() {
                 }
                 // FOLLOW : bouton avec le texte exact.
                 var btns = document.querySelectorAll('button');
+                for (var r=0;r<btns.length;r++){
+                  var rt = (btns[r].innerText || '').trim();
+                  if (rt === 'Requested' || rt === 'Demandé' || rt === 'Demandée') {
+                    log('compte prive : demande envoyee, pas un suivi valide');
+                    try{ window.AndroidBridge.requested(); }catch(e){}
+                    return 'requested';
+                  }
+                }
                 for (var k=0;k<btns.length;k++){
                   var tt = (btns[k].innerText || '').trim();
                   if (tt === 'Following' || tt === 'Followed' || tt === 'Abonné' || tt === 'Abonnée' || tt === 'Suivi' || tt === 'Suivie') {
@@ -468,6 +484,8 @@ class ExecutorActivity : Activity() {
         try {
             if (store.getAccount(chosen) == null) store.upsertAccount(IgAccount(chosen))
             store.setSession(chosen, sid)
+            // Session complete conservee pour ce compte (comme un profil de la reference).
+            try { store.setCookies(chosen, cookie) } catch (e: Exception) { }
             store.clearHealth(chosen)
             store.setWaitUntil(chosen, 0L)
         } catch (e: Exception) { }

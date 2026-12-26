@@ -204,6 +204,42 @@ class Store(context: Context) {
         get() = prefs.getBoolean("bubble_on", false)
         set(v) = prefs.edit().putBoolean("bubble_on", v).apply()
 
+    /** Pilote de missions du site PR.SOCIAL (navigateur integre) : tri meilleures offres,
+     *  ouverture de fiche, Commencer, action Instagram, Verifier, tache suivante. */
+    var missionPilotOn: Boolean
+        get() = prefs.getBoolean("pilot_on", false)
+        set(v) = prefs.edit().putBoolean("pilot_on", v).apply()
+
+    /** Compte Instagram utilise par le pilote de missions (session importee requise). */
+    var missionPilotAccount: String
+        get() = prefs.getString("pilot_account", "") ?: ""
+        set(v) = prefs.edit().putString("pilot_account", v).apply()
+
+    /** true = le pilote accepte aussi les likes ; false = abonnements uniquement. */
+    var missionPilotAllowLike: Boolean
+        get() = prefs.getBoolean("pilot_allow_like", false)
+        set(v) = prefs.edit().putBoolean("pilot_allow_like", v).apply()
+
+    /** Statistiques lues sur le tableau de bord du site PR.SOCIAL (cache du navigateur). */
+    var siteTodayUsd: Double
+        get() = prefs.getFloat("site_today_usd", 0f).toDouble()
+        set(v) = prefs.edit().putFloat("site_today_usd", v.toFloat()).apply()
+    var siteTodayCount: Int
+        get() = prefs.getInt("site_today_count", 0)
+        set(v) = prefs.edit().putInt("site_today_count", v).apply()
+    var siteVerifying: Int
+        get() = prefs.getInt("site_verifying", 0)
+        set(v) = prefs.edit().putInt("site_verifying", v).apply()
+    var siteRejected: Int
+        get() = prefs.getInt("site_rejected", 0)
+        set(v) = prefs.edit().putInt("site_rejected", v).apply()
+    var sitePaidUsd: Double
+        get() = prefs.getFloat("site_paid_usd", 0f).toDouble()
+        set(v) = prefs.edit().putFloat("site_paid_usd", v.toFloat()).apply()
+    var siteStatsAtMs: Long
+        get() = prefs.getLong("site_stats_at", 0L)
+        set(v) = prefs.edit().putLong("site_stats_at", v).apply()
+
     /** UA par compte (stable) pour l'executor headless : cle "ua_<username>". */
     fun uaFor(username: String, options: List<String>): String {
         val key = "ua_" + username.lowercase()
@@ -220,6 +256,7 @@ class Store(context: Context) {
         val w = db.writableDatabase
         val cv = ContentValues()
         cv.putNull("sessionid_enc")
+        cv.putNull("cookies_enc")
         w.update("accounts", cv, null, null)
     }
 
@@ -230,6 +267,7 @@ class Store(context: Context) {
         val existing = getAccount(a.username)
         if (existing != null) {
             if (a.sessionIdEnc.isEmpty()) a.sessionIdEnc = existing.sessionIdEnc
+            if (a.cookiesEnc.isEmpty()) a.cookiesEnc = existing.cookiesEnc
             a.enabled = existing.enabled
             if (a.waitUntil < existing.waitUntil) a.waitUntil = existing.waitUntil
             if (a.confirmState.isEmpty()) a.confirmState = existing.confirmState
@@ -298,6 +336,18 @@ class Store(context: Context) {
     fun getSessionPlain(username: String): String {
         val a = getAccount(username) ?: return ""
         return Crypto.decrypt(a.sessionIdEnc)
+    }
+
+    /** Cookie Instagram complet (sessionid, csrftoken, ds_user_id...) capture apres une connexion validee. */
+    fun setCookies(username: String, plainCookieHeader: String) {
+        val cv = ContentValues()
+        cv.put("cookies_enc", Crypto.encrypt(plainCookieHeader.trim()))
+        db.writableDatabase.update("accounts", cv, "username=?", arrayOf(username))
+    }
+
+    fun getCookiesPlain(username: String): String {
+        val a = getAccount(username) ?: return ""
+        return Crypto.decrypt(a.cookiesEnc)
     }
 
     fun setWaitUntil(username: String, untilMs: Long) {
@@ -521,6 +571,7 @@ class Store(context: Context) {
         cv.put("username", a.username)
         cv.put("country", a.country)
         cv.put("sessionid_enc", a.sessionIdEnc)
+        cv.put("cookies_enc", a.cookiesEnc)
         cv.put("enabled", if (a.enabled) 1 else 0)
         cv.put("check_status", a.checkStatus)
         cv.put("check_reason", a.checkReason)
@@ -562,6 +613,7 @@ class Store(context: Context) {
             username = s("username"),
             country = s("country"),
             sessionIdEnc = s("sessionid_enc"),
+            cookiesEnc = s("cookies_enc"),
             enabled = i("enabled") == 1,
             checkStatus = s("check_status"),
             checkReason = s("check_reason"),
@@ -595,7 +647,7 @@ class Store(context: Context) {
     }
 
     private class DbHelper(context: Context) :
-        SQLiteOpenHelper(context, "prworkerig.db", null, 2) {
+        SQLiteOpenHelper(context, "prworkerig.db", null, 3) {
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL(
                 "CREATE TABLE accounts (" +
@@ -608,7 +660,7 @@ class Store(context: Context) {
                     "wait_until INTEGER, updated_at INTEGER, " +
                     "health_status TEXT, health_detail TEXT, health_until INTEGER, proxy_url TEXT, " +
                     "delay_override INTEGER, hour_cap_override INTEGER, day_cap_override INTEGER, " +
-                    "active_start_hour INTEGER, active_end_hour INTEGER)"
+                    "active_start_hour INTEGER, active_end_hour INTEGER, cookies_enc TEXT)"
             )
             db.execSQL(
                 "CREATE TABLE history (" +
@@ -618,6 +670,9 @@ class Store(context: Context) {
         }
 
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+            if (oldVersion < 3) {
+            // v2 -> v3 : cookies Instagram complets par compte (aucune donnee perdue).
+            try { db.execSQL("ALTER TABLE accounts ADD COLUMN cookies_enc TEXT") } catch (e: Exception) { }
             if (oldVersion < 2) {
                 // v1 -> v2 : ajout de colonnes, aucune donnee perdue.
                 val cols = listOf(
@@ -628,6 +683,7 @@ class Store(context: Context) {
                 for (c in cols) {
                     try { db.execSQL("ALTER TABLE accounts ADD COLUMN $c") } catch (e: Exception) { }
                 }
+            }
             } else {
                 db.execSQL("DROP TABLE IF EXISTS accounts")
                 db.execSQL("DROP TABLE IF EXISTS history")

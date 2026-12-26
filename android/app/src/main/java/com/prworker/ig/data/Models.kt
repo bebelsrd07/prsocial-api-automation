@@ -16,6 +16,7 @@ data class IgAccount(
     val username: String,
     var country: String = "",
     var sessionIdEnc: String = "",
+    var cookiesEnc: String = "", // cookie Instagram complet (chiffre), capture apres connexion validee
     var enabled: Boolean = true,
     var checkStatus: String = "",      // none|pending|passed|failed|skipped
     var checkReason: String = "",

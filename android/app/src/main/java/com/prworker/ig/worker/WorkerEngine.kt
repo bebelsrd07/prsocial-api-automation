@@ -47,6 +47,7 @@ class WorkerEngine(
         const val RESULT_CANCEL = "cancel"
         const val RESULT_CHECKPOINT = "checkpoint"
         const val RESULT_SESSION = "session_expired"
+        const val RESULT_REQUESTED = "requested"
     }
 
     private val callbacks = ArrayList<Callback>()
@@ -526,6 +527,12 @@ class WorkerEngine(
                         store.setHealth(full.account, "session_expired", "Session expiree : reconnecte ce compte", System.currentTimeMillis() + 3_600_000L)
                         log("@${full.account} session expiree (batch)")
                     }
+                    RESULT_REQUESTED -> {
+                        // Compte prive cible : "Demande" n'est pas un abonnement paye. On libere vite.
+                        try { api.ignore(full.orderId, full.account) } catch (e: ApiException) { }
+                        store.updateHistoryStatus(hid, "requested", "Compte prive : demande envoyee, pas un suivi")
+                        log("@${full.account} : compte prive (demande pas suivi) sur l'ordre ${full.orderId}, libere sans rapport")
+                    }
                     else -> {
                         try { api.ignore(full.orderId, full.account) } catch (e: ApiException) { log("ignore: ${e.friendly()}") }
                         store.updateHistoryStatus(hid, "ignored")
@@ -613,6 +620,14 @@ class WorkerEngine(
                 store.setHealth(order.account, "session_expired", "Session expiree : reconnecte ce compte", until)
                 log("@${order.account} session expiree : reconnecte-le depuis Comptes (menu > Reconnecter)")
                 nextAtMs = System.currentTimeMillis() + 5000L
+            }
+            RESULT_REQUESTED -> {
+                // Instagram affiche "Demande/Requested" pour un compte prive : ce n'est PAS
+                // un abonnement, PR.SOCIAL ne le paierait pas. Liberation rapide, tache suivante.
+                try { api.ignore(order.orderId, order.account) } catch (e: ApiException) { }
+                store.updateHistoryStatus(histId, "requested", "Compte prive : demande envoyee, pas un suivi")
+                log("Ordre ${order.orderId} : cible privee (demande, pas suivi) pour @${order.account}, libere sans rapport")
+                nextAtMs = System.currentTimeMillis() + pacingDelayMs(service, store.getAccount(order.account))
             }
             RESULT_CANCEL -> {
                 try { api.cancel(order.orderId, order.account) } catch (e: ApiException) { log("cancel: ${e.friendly()}") }
@@ -753,6 +768,10 @@ class WorkerEngine(
                     store.updateHistoryStatus(hid, "session_expired", "Session expiree")
                     store.setHealth(src.username, "session_expired", "Session expiree : reconnecte ce compte", System.currentTimeMillis() + 3_600_000L)
                     log("@${src.username} session expiree pour l'inter-follow : reconnecte-le")
+                }
+                RESULT_REQUESTED -> {
+                    store.updateHistoryStatus(hid, "requested", "Cible privee : demande envoyee")
+                    log("@${src.username} -> @$target : compte prive, demande envoyee (pas compte comme suivi)")
                 }
                 else -> {
                     store.updateHistoryStatus(hid, "ignored")

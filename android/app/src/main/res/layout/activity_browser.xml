@@ -78,6 +78,18 @@
             android:textSize="13sp" />
 
         <Button
+            android:id="@+id/btnPilot"
+            android:layout_width="wrap_content"
+            android:layout_height="42dp"
+            android:layout_marginStart="8dp"
+            android:background="@drawable/bg_btn_primary"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:text="▶ Pilote"
+            android:textColor="#FFFFFF"
+            android:textSize="14sp" />
+
+        <Button
             android:id="@+id/btnBrowserGo"
             android:layout_width="wrap_content"
             android:layout_height="42dp"
@@ -97,6 +109,19 @@
         android:layout_width="match_parent"
         android:layout_height="4dp"
         android:max="100" />
+
+    <TextView
+        android:id="@+id/pilotStatus"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@color/bg"
+        android:paddingStart="10dp"
+        android:paddingEnd="10dp"
+        android:paddingTop="6dp"
+        android:paddingBottom="6dp"
+        android:text="Pilote missions : desactive"
+        android:textColor="@color/text_primary"
+        android:textSize="12sp" />
 
     <WebView
         android:id="@+id/browserWeb"

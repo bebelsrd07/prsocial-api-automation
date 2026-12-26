@@ -79,6 +79,16 @@ Voir section dédiée ci-dessous.
 - **Export du journal** (Plus > Journal & dépannage) : fichier `.txt` via le sélecteur Android ou copie presse-papiers — toutes les actions, erreurs et statuts, **sans aucun secret** (ni clé API, ni sessionid), à joindre en cas de bug.
 - **Validation du bon compte Instagram à la reconnexion** : après connexion dans l'Executor (un compte Meta peut contenir plusieurs comptes IG), l'écran « Choisir le compte et valider » liste les comptes détectés dans la page (profil, navigation, sélecteur Meta) ; la session n'est enregistrée que pour le compte sélectionné. En mode reconnexion, les pages de login/challenge ne ferment plus l'écran.
 
+## Nouveautés v5 — reconstruction « comme la référence » (APK décomposé)
+
+L'APK de référence fourni (`pr-social-auto.apk`, app « SocialBot » générée par PocketBuilder, décomposée en lecture seule) combine deux couches : un pilote de missions sur le site PR.SOCIAL et des profils API à session Instagram isolée relayés par **son serveur privé**. Ces comportements ont été **réécrits proprement** dans cette app (voir `docs/REFERENCE_APK_NOTES.md`) — aucun code de la référence n'est repris, son serveur privé et son identité ne sont pas utilisés, et le mode API reste l'**API officielle PR.SOCIAL avec ta clé**.
+
+- **Session Instagram complète par compte** (migration base v3) : après une connexion validée ou une tâche réussie, l'app conserve le cookie Instagram entier du compte (sessionid, csrftoken, ds_user_id…) chiffré, et le restaure avant chaque tâche de ce compte — comme un profil isolé. Les cookies PR.SOCIAL ne sont jamais effacés.
+- **« Demandé / Requested » enfin détecté** : sur un compte privé, Instagram affiche « Demandé » et non « Suivi ». Ce n'est pas un abonnement payé : l'ordre est libéré immédiatement et la tâche suivante démarre (mode API comme inter-follow).
+- **Rate-limit Instagram en français** : « Réessayer plus tard », « Nous limitons la fréquence », « Action bloquée »… déclenchent la même pause de sécurité que les messages anglais.
+- **Pilote de missions du site** (bouton ▶ Pilote dans le navigateur PR.SOCIAL, interrupteur dans Plus) : tri « Les mieux payées », ouverture de la fiche avec le moins de places restantes (puis la meilleure récompense), annulation immédiate des types non souhaités (commentaires, autres réseaux, likes si désactivés), « Toutes les places sont prises » → « Tâche suivante » tout de suite, « Commencer » → lien Instagram de la fiche → action avec le compte choisi → retour → « Vérifier » → fiche suivante. Le pilote lit aussi les compteurs du tableau de bord du site (aujourd'hui $, tâches, en vérification, rejetées, versé) affichés ensuite dans Plus.
+- Interrupteur Plus « Pilote : accepter aussi les likes » pour limiter le pilote aux abonnements ou inclure les likes.
+
 ## Nouveautés v4 (liens cassés, full auto, cookies, installation)
 
 - **Retour automatique sur lien cassé** : la page Instagram « page pas disponible » (FR/EN/ES/PT) ou une erreur HTTP 404/410 est détectée dans l'Executor **et** en headless → l'ordre est annulé via `/cancel` et le worker passe au suivant, sans attendre le timer de 10 minutes.

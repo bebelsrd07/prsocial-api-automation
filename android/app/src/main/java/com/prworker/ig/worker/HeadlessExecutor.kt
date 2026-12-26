@@ -69,6 +69,12 @@ class HeadlessExecutor private constructor(
         }
 
         @JavascriptInterface
+        fun requested() {
+            // Compte prive : Instagram affiche "Demande/Requested", pas un suivi valide.
+            handler.post { finish(WorkerEngine.RESULT_REQUESTED) }
+        }
+
+        @JavascriptInterface
         fun actionNotFound() {
             handler.post { onActionNotFound() }
         }
@@ -140,6 +146,7 @@ class HeadlessExecutor private constructor(
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
                     if (finished) return
+                    try { IgCookies.capture(store, order.account) } catch (e: Exception) { }
                     detectBlockedPage(view)
                     handler.postDelayed({ injectAutoClick(view) }, 3000L)
                 }
@@ -151,24 +158,17 @@ class HeadlessExecutor private constructor(
                 }
             }, 60_000L)
 
-            val sessionId = store.getSessionPlain(order.account)
             val cm = CookieManager.getInstance()
             cm.setAcceptCookie(true)
             cm.setAcceptThirdPartyCookies(wv, true)
-            if (sessionId.isNotBlank() && order.url.contains("instagram.com")) {
+            if (order.url.contains("instagram.com")) {
                 // IMPORTANT : ne pas utiliser removeAllCookies() ici. Le CookieManager
                 // est partage avec le navigateur PR.SOCIAL : effacer tous les cookies
                 // detruirait la connexion PR.SOCIAL a chaque tache Instagram.
-                cm.setCookie("https://www.instagram.com", "sessionid=$sessionId; path=/; domain=.instagram.com")
-                val dsUser = sessionId.substringBefore("%3A").substringBefore(":")
-                if (dsUser.length in 5..20 && dsUser.all { it.isDigit() }) {
-                    cm.setCookie("https://www.instagram.com", "ds_user_id=$dsUser; path=/; domain=.instagram.com")
-                }
-                cm.flush()
-                wv.loadUrl(order.url)
-            } else {
-                wv.loadUrl(order.url)
+                // Restauration de la session complete du compte (cf. IgCookies).
+                IgCookies.apply(store, order.account)
             }
+            wv.loadUrl(order.url)
         } catch (e: Exception) {
             try { AppCore.engine.log("Headless echec creation WebView : ${e.message}") } catch (ex: Exception) { }
             finish(WorkerEngine.RESULT_IGNORE)
@@ -186,7 +186,7 @@ class HeadlessExecutor private constructor(
                 var isBroken = false;
                 for (var b = 0; b < broken.length; b++) { if (t.indexOf(broken[b]) >= 0) { isBroken = true; break; } }
                 if (isBroken || u.indexOf('/404') >= 0) { window.AndroidBridge.linkBroken(); return; }
-                var phrases = ['try again later','we limit how often','temporarily blocked','suspicious activity','confirm your identity','help us confirm','we detected unusual','action blocked','unusual activity','challenge required'];
+                var phrases = ['try again later','we limit how often','temporarily blocked','suspicious activity','confirm your identity','help us confirm','we detected unusual','action blocked','unusual activity','challenge required','we restrict certain activity','reessayer plus tard','réessayer plus tard','nous limitons la fréquence','nous limitons la frequence','action bloquée','action bloquee','nous restreignons certaines activités','veuillez réessayer plus tard'];
                 var hit = '';
                 for (var i=0;i<phrases.length;i++){ if (t.indexOf(phrases[i]) >= 0) { hit = phrases[i]; break; } }
                 if (u.indexOf('/challenge') >= 0 || hit) { window.AndroidBridge.checkpointDetected(hit || u); return; }
@@ -211,11 +211,25 @@ class HeadlessExecutor private constructor(
                 var unlikeSvg = document.querySelector('svg[aria-label="Unlike"]');
                 if (unlikeSvg) { log('deja like : liberation sans rapport'); try{ window.AndroidBridge.alreadyDone(); }catch(e){} return; }
                 var likeSvg = document.querySelector('svg[aria-label="Like"]');
+                if (!likeSvg) {
+                  var fr = document.querySelectorAll('svg[aria-label]');
+                  for (var q=0;q<fr.length;q++) {
+                    var lab2 = fr[q].getAttribute('aria-label') || '';
+                    if (lab2 === 'Like' || lab2 === "J\u2019aime" || lab2 === "J'aime" || lab2 === 'Aimer') { likeSvg = fr[q]; break; }
+                  }
+                }
                 if (likeSvg) {
                   var b1 = likeSvg.closest('button') || likeSvg.parentElement;
                   if (b1) { b1.click(); log('coeur clique'); confirmLater(); return; }
                 }
                 var btns = document.querySelectorAll('button');
+                for (var r=0;r<btns.length;r++){
+                  var rt = (btns[r].innerText || '').trim();
+                  if (rt === 'Requested' || rt === 'Demandé' || rt === 'Demandée') {
+                    log('compte prive : demande envoyee, pas un suivi valide'); try{ window.AndroidBridge.requested(); }catch(e){}
+                    return;
+                  }
+                }
                 for (var k=0;k<btns.length;k++){
                   var tt = (btns[k].innerText || '').trim();
                   if (tt === 'Following' || tt === 'Followed' || tt === 'Abonné' || tt === 'Abonnée' || tt === 'Suivi' || tt === 'Suivie') {

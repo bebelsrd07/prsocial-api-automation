@@ -636,6 +636,20 @@ Résultat : les pages se chargent plus vite et consomment beaucoup moins de donn
 Exception rare : si une page a absolument besoin d'une image pour afficher son bouton, désactive ce réglage le temps de tester cette tâche.
 
 Le navigateur PR.SOCIAL intégré n'est pas concerné : seules les pages Instagram de l'Executor sont allégées."""),
+        "Pilote de missions du site PR.SOCIAL" to ("Pilote de missions du site" to """Fait travailler le navigateur PR.SOCIAL intégré comme un petit pilote automatique, dans l'esprit de l'application de référence décomposée pour cette version :
+- il choisit le tri « Les mieux payées » sur la page des tâches,
+- il ouvre la fiche la plus intéressante (le moins de places restantes, puis la meilleure récompense),
+- il lit le type de la tâche : les commentaires, les autres réseaux et les likes (si tu ne les acceptes pas) sont annulés tout de suite,
+- quand toutes les places sont prises, il clique immédiatement « Tâche suivante » au lieu d'attendre,
+- il clique « Commencer », récupère le lien Instagram de la fiche, fait l'abonnement (ou le like) avec le compte choisi et sa session conservée,
+- puis il revient sur PR.SOCIAL, clique « Vérifier » et passe à la tâche suivante.
+
+Utilisation : active le pilote, ouvre le navigateur PR.SOCIAL (bouton dans l'accueil), connecte-toi au site si besoin, va sur la page des tâches et touche ▶ Pilote en haut. Choisis le compte Instagram qui agira : il doit avoir sa session importée ou validée. Garde cet écran ouvert pendant qu'il travaille (il peut tourner pendant que tu dors, mais l'écran du navigateur doit rester ouvert).
+
+Limites honnêtes : le site peut changer ses boutons ou ses textes ; le pilote suivra alors moins bien. Si Instagram montre « Demandé » (compte privé), ce n'est pas un suivi valide : le pilote passe à la tâche suivante. Si Instagram limite le compte, le pilote met une longue pause et prévient dans le journal."""),
+        "Pilote : accepter aussi les likes" to ("Pilote : accepter aussi les likes" to """Par défaut, le pilote de missions ne fait que les abonnements Instagram. Active ce réglage pour qu'il accepte aussi les tâches « J'aime sur Instagram » des fiches du site.
+
+Les commentaires, les autres réseaux (TikTok, YouTube...) et les types hors réglage sont toujours annulés immédiatement par le pilote."""),
         "Redémarrer le travail après reboot du téléphone" to ("Redémarrage après reboot" to """Si activé et si ta clé API est enregistrée, le worker redémarre tout seul après un redémarrage du téléphone.
 
 Pratique si le téléphone s'éteint ou redémarre : pas besoin de rouvrir l'app.
@@ -2014,6 +2028,14 @@ La vraie protection anti-ban reste le rythme : pause, plafonds, repos.""")
             showMessage("Navigateur PR.SOCIAL", "Lien remis a https://pr.social/")
         })
         gainsCard.addView(browserRow)
+        if (store.siteStatsAtMs > 0L) {
+            val siteLine = "Relevé du site PR.SOCIAL (navigateur) : aujourd'hui " +
+                String.format(java.util.Locale.US, "$%.2f", store.siteTodayUsd) + " (" + store.siteTodayCount +
+                " tâches) · en vérification : " + store.siteVerifying + " · rejetées : " + store.siteRejected +
+                " · versé au total : " + String.format(java.util.Locale.US, "$%.2f", store.sitePaidUsd) +
+                ". Mis à jour en rouvrant le tableau de bord dans le navigateur PR.SOCIAL."
+            gainsCard.addView(label(siteLine, 12f, "#64748B"))
+        }
         gainsCard.addView(label("Lien de parrainage : colle ton lien d'invitation complet pour inviter quelqu'un a creer un nouveau compte PR.SOCIAL avec ton code. Le champ sert aussi pour une page precise (paiement, cle API...).", 12f, "#64748B"))
 
         // ---- Anti-ban / arriere-plan ----
@@ -2025,6 +2047,9 @@ La vraie protection anti-ban reste le rythme : pause, plafonds, repos.""")
             if (on) showMessage("Headless", "Mode expérimental : un WebView de service clique tout seul, écran éteint.\n\nInstagram peut le détecter ou bloquer le chargement. Reste le mode par défaut = écran Executor, vérifiable à l'œil. Comptes secondaires uniquement.")
         })
         bgCard.addView(switchRow("Ne pas charger les photos/vidéos Instagram (économie de données)", store.blockImages) { store.blockImages = it })
+        bgCard.addView(switchRow("Pilote de missions du site PR.SOCIAL", store.missionPilotOn) { store.missionPilotOn = it })
+        bgCard.addView(label("Alternative au mode API : ouvre le navigateur PR.SOCIAL puis touche ▶ Pilote en haut. Il trie les meilleures offres, fait l'action Instagram avec le compte choisi, vérifie et enchaîne. Garde l'écran du navigateur ouvert pendant qu'il travaille.", 12f, "#64748B"))
+        bgCard.addView(switchRow("Pilote : accepter aussi les likes", store.missionPilotAllowLike) { store.missionPilotAllowLike = it })
         bgCard.addView(switchRow("Redémarrer le travail après reboot du téléphone", store.autoStartOnBoot) { store.autoStartOnBoot = it })
         restEveryEt = numberField("Repos anti-ban tous les N accomplissements (0 = off)", store.restEveryActions)
         bgCard.addView(restEveryEt)
@@ -2197,7 +2222,7 @@ La vraie protection anti-ban reste le rythme : pause, plafonds, repos.""")
         sb.appendLine("Likes/Follows : " + store.likeOn + "/" + store.followOn + " · Batch : " + store.batchMode + " x" + store.batchCount + " · Auto-clic : " + store.autoClickOn)
         sb.appendLine("Pause mini : " + store.minDelaySec + "s · Alea : +" + store.jitterSec + "s · Plafond/jour/compte : " + store.dailyCapPerAccount)
         sb.appendLine("Sommeil : " + store.sleepEnabled + " " + store.sleepStartHour + "h-" + store.sleepWakeHour + "h · Repos anti-ban : tous les " + store.restEveryActions + " (" + store.restMinutes + " min) · Pause checkpoint : " + store.checkpointRestHours + "h")
-        sb.appendLine("Headless : " + store.executionHeadless + " · Reboot auto : " + store.autoStartOnBoot + " · Theme : " + store.themeMode + " · Bulle : " + store.bubbleEnabled + " · Images IG bloquees : " + store.blockImages)
+        sb.appendLine("Headless : " + store.executionHeadless + " · Reboot auto : " + store.autoStartOnBoot + " · Theme : " + store.themeMode + " · Bulle : " + store.bubbleEnabled + " · Images IG bloquees : " + store.blockImages + " · Pilote : " + store.missionPilotOn + " (@" + store.missionPilotAccount + ", likes " + store.missionPilotAllowLike + ")")
         sb.appendLine("Phases horaires : " + store.phasesEnabled + " :: " + store.phasesText.replace("\n", " | "))
         sb.appendLine("Inter-follow : delai " + store.interfollDelaySec + "s · plafond/jour " + store.interfollDailyCap)
         sb.appendLine("Lien navigateur PR.SOCIAL : " + store.browserUrl)

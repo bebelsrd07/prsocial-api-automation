@@ -1279,6 +1279,11 @@ La vraie protection anti-ban reste le rythme : pause, plafonds, repos.""")
             12f, "#64748B"
         ))
         workCard.addView(primaryButton("Choisir le profil") { chooseProfileAccount() })
+        workCard.addView(label(
+            if (store.profileModeOn) "Mode multi-comptes coupé : un seul profil travaille (voir l'interrupteur ci-dessus)."
+            else "Mode multi-comptes : jusqu'à 500 comptes par clé (plafond officiel PR.SOCIAL), rotation automatique du compte le moins récemment utilisé.",
+            12f, "#64748B"
+        ))
         parent.addView(workCard)
 
         // --- Ordre en cours ---

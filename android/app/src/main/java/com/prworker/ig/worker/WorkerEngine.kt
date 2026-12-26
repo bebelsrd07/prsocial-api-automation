@@ -335,31 +335,26 @@ class WorkerEngine(
         val cap = store.dailyCapPerAccount
         val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
         val isLike = service.action.equals("like", true)
+        // Etape 1 (pas chere, memoire seule) : eligibilite de base pour les 500 comptes.
+        // Les controles de plafonds demandent des requetes SQL : ils se font a l'etape 3,
+        // uniquement sur les comptes tries, jusqu'au premier qui passe (important sur
+        // Moto Z3 Play quand la liste compte des centaines de comptes).
         val candidates = store.allAccounts().filter { a ->
             // Sante : banni/absent/checkpoint en cours = jamais pris
             val blockedHealth = (a.healthStatus == "banned" || a.healthStatus == "gone" ||
                 a.healthStatus == "checkpoint" || a.healthStatus == "quality_failed") &&
                 a.healthUntil > now
-            // Caps effectifs : override compte > limites API > plafond perso global
-            val hourCapEff = if (a.hourCapOverride > 0) a.hourCapOverride else if (isLike) a.likeHourCap else a.followHourCap
-            val dayCapEff = if (a.dayCapOverride > 0) a.dayCapOverride else if (isLike) a.likeDayCap else a.followDayCap
-            val hourUsed = if (isLike) maxOf(a.likeHourUsed, store.tasksLastHourFor(a.username, "like"))
-                else maxOf(a.followHourUsed, store.tasksLastHourFor(a.username, "follow"))
-            val dayUsed = if (isLike) a.likeDayUsed else a.followDayUsed
-            val overHour = hourCapEff > 0 && hourUsed >= hourCapEff
-            val overDay = dayCapEff > 0 && dayUsed >= dayCapEff
             a.enabled && !exclude.contains(a.username) && a.waitUntil <= now && !blockedHealth &&
                 // Profil unique (sans serveur) : seul le compte choisi recoit des ordres.
                 (!store.profileModeOn || store.profileModeAccount.isBlank() || a.username.equals(store.profileModeAccount, true)) &&
                 // Sans ecran : un compte sans sessionid importe ne peut rien faire, on le saute.
                 !(store.executionHeadless && a.sessionIdEnc.isBlank()) &&
-                inActiveWindow(a, hour) && !overHour && !overDay &&
+                inActiveWindow(a, hour) &&
                 !(service.action.equals("follow", true) && a.confirmState == "none") &&
                 !(service.action.equals("follow", true) && a.confirmState == "waiting") &&
-                !(service.action.equals("follow", true) && a.confirmState == "failed") &&
-                (cap <= 0 || store.tasksTodayFor(a.username) < cap)
+                !(service.action.equals("follow", true) && a.confirmState == "failed")
         }
-        // Le moins recemment utilise d'abord, d'apres l'historique local (calcule une seule fois).
+        // Etape 2 : le moins recemment utilise d'abord, d'apres l'historique local.
         val lastDoneByAccount = HashMap<String, Long>()
         for (h in store.history(300)) {
             if ((h.status == "ok" || h.status == "on_check" || h.status == "reported") &&
@@ -369,7 +364,18 @@ class WorkerEngine(
                 lastDoneByAccount[h.account] = h.createdAtMs
             }
         }
-        return candidates.sortedBy { a -> lastDoneByAccount[a.username] ?: 0L }.firstOrNull()
+        // Etape 3 : plafonds (requetes SQL) seulement jusqu'au premier compte libre.
+        return candidates.sortedBy { a -> lastDoneByAccount[a.username] ?: 0L }.firstOrNull { a ->
+            // Caps effectifs : override compte > limites API > plafond perso global
+            val hourCapEff = if (a.hourCapOverride > 0) a.hourCapOverride else if (isLike) a.likeHourCap else a.followHourCap
+            val dayCapEff = if (a.dayCapOverride > 0) a.dayCapOverride else if (isLike) a.likeDayCap else a.followDayCap
+            val hourUsed = if (isLike) maxOf(a.likeHourUsed, store.tasksLastHourFor(a.username, "like"))
+                else maxOf(a.followHourUsed, store.tasksLastHourFor(a.username, "follow"))
+            val dayUsed = if (isLike) a.likeDayUsed else a.followDayUsed
+            val overHour = hourCapEff > 0 && hourUsed >= hourCapEff
+            val overDay = dayCapEff > 0 && dayUsed >= dayCapEff
+            !overHour && !overDay && (cap <= 0 || store.tasksTodayFor(a.username) < cap)
+        }
     }
 
     /** Prise d'un ordre manuel depuis l'onglet Taches. */

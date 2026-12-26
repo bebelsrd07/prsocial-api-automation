@@ -220,6 +220,16 @@ class Store(context: Context) {
         get() = prefs.getBoolean("pilot_allow_like", false)
         set(v) = prefs.edit().putBoolean("pilot_allow_like", v).apply()
 
+    /** Mode "profil unique" facon reference mais SANS serveur : le worker API ne prend
+     *  des ordres (un par un) que pour ce seul compte, en direct avec la cle officielle. */
+    var profileModeOn: Boolean
+        get() = prefs.getBoolean("single_profile_on", false)
+        set(v) = prefs.edit().putBoolean("single_profile_on", v).apply()
+
+    var profileModeAccount: String
+        get() = prefs.getString("single_profile_account", "") ?: ""
+        set(v) = prefs.edit().putString("single_profile_account", v).apply()
+
     /** Statistiques lues sur le tableau de bord du site PR.SOCIAL (cache du navigateur). */
     var siteTodayUsd: Double
         get() = prefs.getFloat("site_today_usd", 0f).toDouble()

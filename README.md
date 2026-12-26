@@ -79,6 +79,10 @@ Voir section dédiée ci-dessous.
 - **Export du journal** (Plus > Journal & dépannage) : fichier `.txt` via le sélecteur Android ou copie presse-papiers — toutes les actions, erreurs et statuts, **sans aucun secret** (ni clé API, ni sessionid), à joindre en cas de bug.
 - **Validation du bon compte Instagram à la reconnexion** : après connexion dans l'Executor (un compte Meta peut contenir plusieurs comptes IG), l'écran « Choisir le compte et valider » liste les comptes détectés dans la page (profil, navigation, sélecteur Meta) ; la session n'est enregistrée que pour le compte sélectionné. En mode reconnexion, les pages de login/challenge ne ferment plus l'écran.
 
+## Nouveautés v6 — « Profil unique sans serveur »
+
+Le mode le plus simple, comme les profils de l'application de référence mais **sans son serveur ni licence** : sur l'accueil, active « Profil unique sans serveur (un compte à la fois) » puis « Choisir le profil ». Le worker ne prend alors des ordres API que pour ce seul compte (un par un, session Instagram complète restaurée), en direct avec ta clé officielle. Ce compte devient aussi celui du pilote de missions du site. Désactive l'interrupteur pour revenir à la rotation entre tous les comptes.
+
 ## Nouveautés v5 — reconstruction « comme la référence » (APK décomposé)
 
 L'APK de référence fourni (`pr-social-auto.apk`, app « SocialBot » générée par PocketBuilder, décomposée en lecture seule) combine deux couches : un pilote de missions sur le site PR.SOCIAL et des profils API à session Instagram isolée relayés par **son serveur privé**. Ces comportements ont été **réécrits proprement** dans cette app (voir `docs/REFERENCE_APK_NOTES.md`) — aucun code de la référence n'est repris, son serveur privé et son identité ne sont pas utilisés, et le mode API reste l'**API officielle PR.SOCIAL avec ta clé**.

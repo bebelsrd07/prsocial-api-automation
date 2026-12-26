@@ -650,6 +650,14 @@ Limites honnêtes : le site peut changer ses boutons ou ses textes ; le pilote s
         "Pilote : accepter aussi les likes" to ("Pilote : accepter aussi les likes" to """Par défaut, le pilote de missions ne fait que les abonnements Instagram. Active ce réglage pour qu'il accepte aussi les tâches « J'aime sur Instagram » des fiches du site.
 
 Les commentaires, les autres réseaux (TikTok, YouTube...) et les types hors réglage sont toujours annulés immédiatement par le pilote."""),
+        "Profil unique sans serveur (un compte à la fois)" to ("Profil unique, sans serveur" to """Le mode simple, comme les profils de l'application de référence — mais en direct : aucun serveur intermédiaire, aucune licence, aucune inscription ailleurs. Ton app appelle directement l'API officielle PR.SOCIAL avec ta clé.
+
+Quand il est activé :
+- le worker ne prend des ordres que pour UN seul compte (celui choisi avec « Choisir le profil »), un par un,
+- la session Instagram complète de ce compte est restaurée avant chaque tâche,
+- ce compte devient aussi celui du pilote de missions du site.
+
+C'est le mode le plus simple pour « dormir tranquille » avec un compte : rien d'autre tourne en parallèle. Désactive-le pour revenir à la rotation automatique entre tous tes comptes prêts."""),
         "Redémarrer le travail après reboot du téléphone" to ("Redémarrage après reboot" to """Si activé et si ta clé API est enregistrée, le worker redémarre tout seul après un redémarrage du téléphone.
 
 Pratique si le téléphone s'éteint ou redémarre : pas besoin de rouvrir l'app.
@@ -767,6 +775,37 @@ Si un seul des deux champs est rempli, seule cette borne compte."""),
 
 La vraie protection anti-ban reste le rythme : pause, plafonds, repos.""")
     )
+
+    private fun chooseProfileAccount() {
+        val accounts = store.allAccounts()
+        if (accounts.isEmpty()) {
+            showMessage("Profil", "Ajoute d'abord un compte dans l'onglet Comptes, puis reviens choisir le profil.")
+            return
+        }
+        val items = accounts.map { a ->
+            val ready = store.getSessionPlain(a.username).isNotBlank()
+            "@" + a.username + if (ready) "" else " (session manquante)"
+        }.toTypedArray()
+        var sel = accounts.indexOfFirst { it.username.equals(store.profileModeAccount, true) }
+        if (sel < 0) sel = accounts.indexOfFirst { it.username.equals(store.missionPilotAccount, true) }
+        if (sel < 0) sel = 0
+        val b = AlertDialog.Builder(this)
+        b.setTitle("Profil unique (sans serveur)")
+        b.setMessage("Ce compte sera le seul a recevoir des ordres API (un par un, avec sa session Instagram conservee). Il devient aussi le compte du pilote de missions du site.")
+        b.setSingleChoiceItems(items, sel) { _, which -> sel = which }
+        b.setPositiveButton("Valider") { _, _ ->
+            val chosen = accounts[sel].username
+            store.profileModeAccount = chosen
+            store.missionPilotAccount = chosen
+            store.profileModeOn = true
+            store.batchMode = false
+            engine.log("Profil unique actif : @$chosen (API officielle directe, sans serveur)")
+            Toast.makeText(this, "Profil unique : @$chosen", Toast.LENGTH_SHORT).show()
+            renderHome()
+        }
+        b.setNegativeButton("Annuler") { d, _ -> d.dismiss() }
+        b.show()
+    }
 
     private fun showHelp(title: String, body: String) {
         if (isFinishing) return
@@ -1206,6 +1245,40 @@ La vraie protection anti-ban reste le rythme : pause, plafonds, repos.""")
             else "Semi-auto : tu cliques dans Instagram via l'écran de tâche.",
             12f, "#64748B"
         ))
+        val profileRow = switchRow(
+            "Profil unique sans serveur (un compte à la fois)",
+            store.profileModeOn
+        ) { on ->
+            if (on) {
+                store.batchMode = false
+                if (store.profileModeAccount.isBlank()) store.profileModeAccount = store.missionPilotAccount
+                if (store.profileModeAccount.isBlank()) {
+                    store.profileModeOn = false
+                    chooseProfileAccount()
+                } else {
+                    store.profileModeOn = true
+                    engine.log("Profil unique actif : @${store.profileModeAccount} (API officielle directe, sans serveur, ordres un par un)")
+                    renderHome()
+                }
+            } else {
+                store.profileModeOn = false
+                engine.log("Profil unique desactive : retour a la rotation de tous les comptes")
+                renderHome()
+            }
+        }
+        (profileRow.getChildAt(0) as? TextView)?.apply {
+            text = text.toString() + "  ?"
+            setOnClickListener {
+                helpTexts["Profil unique sans serveur (un compte à la fois)"]?.let { showHelp(it.first, it.second) }
+            }
+        }
+        workCard.addView(profileRow)
+        workCard.addView(label(
+            if (store.profileModeOn) "Profil actif : @${store.profileModeAccount} — ordres API un par un pour ce compte, session Instagram complète restaurée à chaque tâche."
+            else "Simple comme la référence, sans son serveur : le worker ne prend des ordres que pour le profil choisi, en direct avec ta clé.",
+            12f, "#64748B"
+        ))
+        workCard.addView(primaryButton("Choisir le profil") { chooseProfileAccount() })
         parent.addView(workCard)
 
         // --- Ordre en cours ---
